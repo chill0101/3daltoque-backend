@@ -1,0 +1,47 @@
+schema: spec-driven
+
+context: |
+  Idioma: Español. Todos los artefactos se escriben en español, con acentos.
+  Los títulos estructurales de OpenSpec y las palabras SHALL y MUST quedan en inglés.
+
+  Proyecto: 3DAltoque conecta clientes con makers de impresión 3D. El piloto opera en CABA.
+  Repositorio: 3daltoque-backend. Alcance: API FastAPI, worker y migraciones.
+  Stack: Python y FastAPI en un monolito modular hexagonal, con uv, Ruff, mypy y pytest.
+  Decisiones sin aprobar por el equipo: PostgreSQL con PostGIS, SQLAlchemy, Alembic, tareas persistidas con worker y las herramientas de calidad.
+
+  Fuente del producto: repositorio docs-hidden (specs funcionales F01 a F25, RF, RNF, casos de uso,
+  modelo de datos y docs/diseno/openapi.json). Pedir acceso a esa carpeta si no está disponible
+  y nunca completar de memoria un requisito.
+  openspec/specs/ describe el comportamiento ya implementado en este repositorio.
+  Ante una diferencia con docs-hidden, se corrige primero docs-hidden y después este repositorio.
+  Un cambio que toca varios repositorios usa el mismo nombre de cambio en cada uno.
+
+  Reglas del producto: el backend decide permisos, importes, estados y vigencias.
+  Better Auth gestiona credenciales y sesiones; FastAPI conserva perfiles, roles y permisos.
+  Secretos, mensajes, archivos y domicilios exactos quedan fuera de logs y de respuestas a terceros.
+  Los datos de prueba son sintéticos.
+
+rules:
+  proposal:
+    - Citar la funcionalidad F, los RF y los casos de uso de origen.
+    - Indicar qué otros repositorios necesitan un cambio con el mismo nombre.
+    - Declarar qué queda fuera de alcance.
+    - Enumerar las preguntas abiertas y cuáles bloquean la implementación.
+  specs:
+    - Incluir al menos un escenario por requisito, con los casos de error y de permisos que correspondan.
+    - Usar solo requisitos con origen en docs-hidden.
+  design:
+    - Identificar las decisiones que el equipo todavía no aprobó.
+    - Describir los cambios de contrato antes que las rutas o pantallas que los usan.
+  tasks:
+    - Usar tareas pequeñas, cada una con su forma de verificación.
+    - Incluir las pruebas dentro de la tarea que las necesita.
+
+operations:
+  apply:
+    guidance:
+      - Detenerse si falta responder una pregunta bloqueante.
+      - Informar las pruebas ejecutadas y su resultado real. Un CP queda Planificado hasta registrar evidencia.
+  archive:
+    guidance:
+      - Archivar después de integrar el código y con las pruebas ejecutadas.

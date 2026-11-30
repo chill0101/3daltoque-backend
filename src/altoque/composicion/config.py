@@ -1,0 +1,95 @@
+from enum import StrEnum
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Entorno(StrEnum):
+    LOCAL = "local"
+    PRUEBA = "prueba"
+    DEMO = "demo"
+    PRODUCCION = "produccion"
+
+
+class Cobros(StrEnum):
+    DESHABILITADOS = "deshabilitados"
+    REALES = "reales"
+    SIMULADOS = "simulados"
+
+
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def _validar_origen(variable: str, url: str, entorno: Entorno) -> None:
+    """Admite esquema, host y puerto. HTTP queda limitado a desarrollo y loopback."""
+    partes = urlsplit(url)
+    if (
+        partes.scheme not in {"http", "https"}
+        or not partes.hostname
+        or "*" in partes.netloc
+        or "@" in partes.netloc
+        or partes.path
+        or partes.query
+        or partes.fragment
+    ):
+        raise ValueError(f"{variable} requiere un origen con la forma https://host[:puerto]")
+    desarrollo = entorno in {Entorno.LOCAL, Entorno.PRUEBA}
+    if partes.scheme == "http" and not (desarrollo or partes.hostname in _LOOPBACK):
+        raise ValueError(f"{variable} requiere HTTPS en este entorno")
+
+
+class ConfiguracionInvalida(RuntimeError):
+    pass
+
+
+class Configuracion(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ALTOQUE_", extra="ignore")
+
+    entorno: Entorno
+    database_url: SecretStr
+    cursor_secret: SecretStr = Field(min_length=32)
+    cobros: Cobros = Cobros.DESHABILITADOS
+    # Identidad. Son opcionales hasta que existan rutas que las usen.
+    auth_url: str | None = None
+    auth_timeout_segundos: float = Field(default=3.0, gt=0, le=30)
+    auth_cookie_segura: bool = True
+    # Orígenes Web separados por coma, para las mutaciones autenticadas con cookie.
+    origenes_permitidos: str = ""
+    # Valores provisionales (PD-13).
+    worker_max_intentos: int = Field(default=5, ge=1)
+    worker_reserva_segundos: int = Field(default=60, ge=1)
+    worker_espera_segundos: int = Field(default=30, ge=1)
+
+    @property
+    def origenes(self) -> frozenset[str]:
+        return frozenset(o.strip() for o in self.origenes_permitidos.split(",") if o.strip())
+
+    @model_validator(mode="after")
+    def _identidad_segura(self) -> "Configuracion":
+        if self.auth_url is not None:
+            _validar_origen("ALTOQUE_AUTH_URL", self.auth_url, self.entorno)
+        for origen in self.origenes:
+            _validar_origen("ALTOQUE_ORIGENES_PERMITIDOS", origen, self.entorno)
+        if not self.auth_cookie_segura and self.entorno not in {Entorno.LOCAL, Entorno.PRUEBA}:
+            raise ValueError("ALTOQUE_AUTH_COOKIE_SEGURA=false solo se admite en local o prueba")
+        return self
+
+    @model_validator(mode="after")
+    def _simulacion_solo_en_demo(self) -> "Configuracion":
+        # DC-39: el simulador solo se habilita en entornos de demostración.
+        if self.cobros is Cobros.SIMULADOS and self.entorno is not Entorno.DEMO:
+            raise ValueError("ALTOQUE_COBROS=simulados requiere ALTOQUE_ENTORNO=demo")
+        return self
+
+
+def cargar_configuracion() -> Configuracion:
+    """Falla al arrancar nombrando las variables, sin mostrar sus valores."""
+    try:
+        return Configuracion()
+    except ValidationError as error:
+        detalles = []
+        for item in error.errors(include_input=False, include_url=False):
+            variable = f"ALTOQUE_{item['loc'][0]}".upper() if item["loc"] else "configuración"
+            detalles.append(f"{variable}: {item['msg']}")
+        raise ConfiguracionInvalida("Configuración inválida. " + "; ".join(detalles)) from None

@@ -1,0 +1,20 @@
+# Base local de desarrollo y pruebas. Credenciales sintéticas, solo en 127.0.0.1.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: altoque
+      POSTGRES_PASSWORD: altoque-local
+      POSTGRES_DB: altoque
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - datos:/var/lib/postgresql/data
+      - ./scripts/crear-base-pruebas.sql:/docker-entrypoint-initdb.d/20-pruebas.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U altoque -d altoque_pruebas"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  datos:

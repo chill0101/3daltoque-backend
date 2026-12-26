@@ -9,6 +9,7 @@ from altoque.adaptadores.api.archivos_rutas import (
     crear_router_archivos,
     crear_router_storage_local,
 )
+from altoque.adaptadores.api.catalogo_rutas import crear_router_catalogo
 from altoque.adaptadores.api.correlacion import registrar_correlacion
 from altoque.adaptadores.api.errores import registrar_manejadores
 from altoque.adaptadores.api.identidad import crear_dependencias
@@ -104,6 +105,7 @@ def crear_app(
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
     app.include_router(crear_router_membresias(motor=motor, deps=deps, reloj=reloj, config=config))
     app.include_router(crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj))
+    app.include_router(crear_router_catalogo(motor=motor, deps=deps, reloj=reloj))
     app.include_router(
         crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
     )

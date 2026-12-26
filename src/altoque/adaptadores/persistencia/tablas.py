@@ -745,3 +745,74 @@ participantes_conversacion = Table(
     Column("activo", Boolean, nullable=False),
     _instante("autorizado_en"),
 )
+
+# --- PR 6: Catálogo y portfolio (F04, F25) ---
+
+portfolio_trabajos = Table(
+    "portfolio_trabajos",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("titulo", Text, nullable=False),
+    Column("descripcion", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    Column("estado", Text, nullable=False),
+    _instante("publicado_en", nullable=True),
+    _instante("creado_en"),
+    _instante("actualizado_en"),
+)
+
+portfolio_archivos = Table(
+    "portfolio_archivos",
+    metadata,
+    Column("trabajo_id", Uuid, ForeignKey("portfolio_trabajos.id"), primary_key=True),
+    Column("archivo_id", Uuid, ForeignKey("archivos.id"), primary_key=True),
+    Column("orden", Integer, nullable=False),
+    Column("activo", Boolean, nullable=False),
+    _instante("creado_en"),
+    _instante("retirado_en", nullable=True),
+)
+
+productos_maker = Table(
+    "productos_maker",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("version_actual", Integer, nullable=False, server_default="1"),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    _instante("actualizado_en"),
+)
+
+producto_versiones = Table(
+    "producto_versiones",
+    metadata,
+    Column("producto_id", Uuid, ForeignKey("productos_maker.id"), primary_key=True),
+    Column("numero", Integer, primary_key=True),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("titulo", Text, nullable=False),
+    Column("descripcion", Text, nullable=False),
+    Column("material_id", Uuid, ForeignKey("materiales.id")),
+    Column("color", Text, nullable=False),
+    Column("dimension_x_mm", Numeric(10, 2), nullable=False),
+    Column("dimension_y_mm", Numeric(10, 2), nullable=False),
+    Column("dimension_z_mm", Numeric(10, 2), nullable=False),
+    Column("precio_unitario", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("cantidad_minima", Integer, nullable=False),
+    Column("cantidad_maxima", Integer),
+    Column("plazo_cantidad", Integer, nullable=False),
+    Column("plazo_unidad", Text, nullable=False),
+    Column("condiciones", Text, nullable=False),
+    _instante("creado_en"),
+)
+
+producto_archivos = Table(
+    "producto_archivos",
+    metadata,
+    Column("producto_id", Uuid, ForeignKey("productos_maker.id"), primary_key=True),
+    Column("producto_version_numero", Integer, primary_key=True),
+    Column("archivo_id", Uuid, ForeignKey("archivos.id"), primary_key=True),
+    Column("rol", Text, nullable=False),
+    Column("orden", Integer, nullable=False),
+)

@@ -934,3 +934,87 @@ mensaje_archivos = Table(
     Column("mensaje_id", Uuid, ForeignKey("mensajes.id"), primary_key=True),
     Column("archivo_id", Uuid, ForeignKey("archivos.id"), primary_key=True),
 )
+
+preferencias_notificacion = Table(
+    "preferencias_notificacion",
+    metadata,
+    Column("usuario_id", Uuid, ForeignKey("usuarios.id"), primary_key=True),
+    Column("tipo_aviso", Text, primary_key=True),
+    Column("canal", Text, primary_key=True),
+    Column("activo", Boolean, nullable=False),
+    _instante("actualizado_en"),
+)
+
+notificaciones = Table(
+    "notificaciones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("evento_salida_id", Uuid, ForeignKey("eventos_salida.id"), nullable=False),
+    Column("destinatario_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("tipo_aviso", Text, nullable=False),
+    Column("titulo", Text, nullable=False),
+    Column("texto", Text, nullable=False),
+    Column("recurso_tipo", Text, nullable=False),
+    Column("recurso_id", Uuid, nullable=False),
+    Column("visible_en_app", Boolean, nullable=False, server_default="true"),
+    _instante("leida_en", nullable=True),
+    _instante("creado_en"),
+    UniqueConstraint(
+        "evento_salida_id",
+        "destinatario_id",
+        "tipo_aviso",
+        name="uq_notificaciones_evento_dest_tipo",
+    ),
+)
+
+envios_notificacion = Table(
+    "envios_notificacion",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("notificacion_id", Uuid, ForeignKey("notificaciones.id"), nullable=False),
+    Column("canal", Text, nullable=False),
+    Column("destino_ref", Text, nullable=False),
+    Column("proveedor", Text, nullable=False),
+    Column("plantilla_version", Text, nullable=False),
+    Column("referencia_externa", Text),
+    Column("estado", Text, nullable=False),
+    Column("intentos", Integer, nullable=False, server_default="0"),
+    _instante("proximo_intento_en", nullable=True),
+    _instante("aceptado_en", nullable=True),
+    _instante("entregado_en", nullable=True),
+    Column("ultimo_error", Text),
+    UniqueConstraint(
+        "notificacion_id", "canal", "destino_ref", name="uq_envios_notif_canal_destino"
+    ),
+)
+
+valoraciones = Table(
+    "valoraciones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), nullable=False),
+    Column("autor_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("destinatario_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("rol_autor", Text, nullable=False),
+    Column(
+        "configuracion_version_id",
+        Uuid,
+        ForeignKey("configuraciones_versiones.id"),
+        nullable=False,
+    ),
+    Column("puntaje_global", Numeric(4, 2), nullable=False),
+    Column("comentario", Text),
+    Column("estado", Text, nullable=False),
+    Column("clave_operacion", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("pedido_id", "autor_id", name="uq_valoraciones_pedido_autor"),
+    UniqueConstraint("autor_id", "clave_operacion", name="uq_valoraciones_autor_clave"),
+)
+
+valoracion_criterios = Table(
+    "valoracion_criterios",
+    metadata,
+    Column("valoracion_id", Uuid, ForeignKey("valoraciones.id"), primary_key=True),
+    Column("criterio_codigo", Text, primary_key=True),
+    Column("puntaje", Numeric(4, 2), nullable=False),
+)

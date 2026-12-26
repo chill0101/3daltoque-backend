@@ -21,6 +21,7 @@ CONDICION_DEMO_ID = uuid.UUID("11111111-1111-4111-8111-111111111101")
 CONFIG_MEM_DEMO_ID = uuid.UUID("33333333-3333-4333-8333-333333333301")
 PLAN_DEMO_ID = uuid.UUID("44444444-4444-4444-8444-444444444401")
 CUENTA_PAGO_DEMO_ID = uuid.UUID("55555555-5555-4555-8555-555555555501")
+CONFIG_VAL_DEMO_ID = uuid.UUID("66666666-6666-4666-8666-666666666601")
 TEXTO_CONDICIONES_DEMO = "Versión de demostración, sin validez legal (PD-12 pendiente)."
 MATERIALES_BASE = (
     (uuid.UUID("22222222-2222-4222-8222-222222222201"), "PLA", "PLA", "Filamento estándar"),
@@ -113,6 +114,23 @@ def seed_condiciones(database_url: str) -> None:
                     estado="activa",
                 )
                 .on_conflict_do_nothing(index_elements=["id"])
+            )
+            conexion.execute(
+                insert(configuraciones_versiones)
+                .values(
+                    id=CONFIG_VAL_DEMO_ID,
+                    dominio="valoracion",
+                    numero=1,
+                    valores={
+                        "criterios": ["calidad", "puntualidad", "comunicacion"],
+                        "min": 1,
+                        "max": 5,
+                    },
+                    creada_por=None,
+                    motivo="Criterios iniciales de reputación (provisional)",
+                    creado_en=ahora,
+                )
+                .on_conflict_do_nothing(index_elements=["dominio", "numero"])
             )
     finally:
         motor.dispose()

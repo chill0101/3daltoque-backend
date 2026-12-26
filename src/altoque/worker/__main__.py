@@ -14,8 +14,9 @@ from altoque.adaptadores.persistencia.cola import Cola, Manejador
 from altoque.adaptadores.registro import configurar_registro
 from altoque.adaptadores.reloj import RelojSistema
 from altoque.composicion.config import cargar_configuracion
+from altoque.worker.manejadores import construir_manejadores
 
-MANEJADORES: Mapping[str, Manejador] = {}
+MANEJADORES: Mapping[str, Manejador] = construir_manejadores()
 
 
 def main() -> None:

@@ -15,6 +15,7 @@ from altoque.adaptadores.api.errores import registrar_manejadores
 from altoque.adaptadores.api.identidad import crear_dependencias
 from altoque.adaptadores.api.identidad_rutas import crear_router_identidad
 from altoque.adaptadores.api.membresias_rutas import crear_router_membresias
+from altoque.adaptadores.api.operacion_rutas import crear_router_operacion
 from altoque.adaptadores.api.pedidos_rutas import crear_router_pedidos
 from altoque.adaptadores.api.perfiles_rutas import crear_router_perfiles
 from altoque.adaptadores.api.pruebas import crear_router_pruebas
@@ -108,6 +109,7 @@ def crear_app(
     app.include_router(crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj))
     app.include_router(crear_router_catalogo(motor=motor, deps=deps, reloj=reloj))
     app.include_router(crear_router_pedidos(motor=motor, deps=deps, reloj=reloj))
+    app.include_router(crear_router_operacion(motor=motor, deps=deps, reloj=reloj))
     app.include_router(
         crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
     )

@@ -41,6 +41,20 @@ def test_rutas_implementadas_en_contrato() -> None:
     assert rutas_sin_contrato(crear_app(configuracion())) == set()
 
 
+def test_todas_las_operaciones_fastapi_implementadas() -> None:
+    app = crear_app(configuracion())
+    implementadas = {
+        (metodo, str(contexto.path))
+        for contexto in iter_route_contexts(app.routes)
+        for metodo in contexto.methods or ()
+        if not str(contexto.path).startswith(("/__test/", "/__storage/"))
+    }
+    esperadas = {op for op in operaciones_del_contrato() if not op[1].startswith("/api/auth/")}
+    assert len(esperadas) == 85
+    assert esperadas - implementadas == set()
+    assert implementadas - esperadas == set()
+
+
 def test_detecta_una_ruta_ausente() -> None:
     app = crear_app(configuracion())
     app.add_api_route("/api/v1/inventada", lambda: None)

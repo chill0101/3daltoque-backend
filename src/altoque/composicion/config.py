@@ -60,6 +60,8 @@ class Configuracion(BaseSettings):
     worker_max_intentos: int = Field(default=5, ge=1)
     worker_reserva_segundos: int = Field(default=60, ge=1)
     worker_espera_segundos: int = Field(default=30, ge=1)
+    # Lista separada por coma de correos o usuario_id autorizados en simulador (CP-027).
+    cuentas_simulador: str = ""
     # Almacenamiento privado local (adaptador reemplazable por S3/R2 en PD-11).
     storage_dir: str = ".storage-local"
     public_api_url: str = "http://127.0.0.1:8000"
@@ -67,6 +69,10 @@ class Configuracion(BaseSettings):
     @property
     def origenes(self) -> frozenset[str]:
         return frozenset(o.strip() for o in self.origenes_permitidos.split(",") if o.strip())
+
+    @property
+    def cuentas_simulador_permitidas(self) -> frozenset[str]:
+        return frozenset(c.strip().lower() for c in self.cuentas_simulador.split(",") if c.strip())
 
     @model_validator(mode="after")
     def _identidad_segura(self) -> "Configuracion":

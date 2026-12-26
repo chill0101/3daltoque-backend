@@ -602,6 +602,16 @@ def crear_router_membresias(
                 raise e.ErrorAplicacion(
                     e.ACTION_FORBIDDEN, "Los cobros simulados están prohibidos en producción."
                 )
+            if compra.modo == "simulado" and config.cuentas_simulador_permitidas:
+                claves_actor = {
+                    actor.sesion.email.lower(),
+                    str(actor.cuenta.usuario_id).lower(),
+                }
+                if not (claves_actor & config.cuentas_simulador_permitidas):
+                    raise e.ErrorAplicacion(
+                        e.ACTION_FORBIDDEN,
+                        "Esta cuenta no está autorizada para operar el simulador (CP-027).",
+                    )
             if compra.version != datos.version_esperada:
                 raise e.ErrorAplicacion(e.VERSION_CONFLICT, "La compra cambió.")
             cuenta = _cuenta_pago_activa(cx)

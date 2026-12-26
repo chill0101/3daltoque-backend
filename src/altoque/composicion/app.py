@@ -13,6 +13,7 @@ from altoque.adaptadores.api.correlacion import registrar_correlacion
 from altoque.adaptadores.api.errores import registrar_manejadores
 from altoque.adaptadores.api.identidad import crear_dependencias
 from altoque.adaptadores.api.identidad_rutas import crear_router_identidad
+from altoque.adaptadores.api.membresias_rutas import crear_router_membresias
 from altoque.adaptadores.api.perfiles_rutas import crear_router_perfiles
 from altoque.adaptadores.api.pruebas import crear_router_pruebas
 from altoque.adaptadores.api.salud import crear_router_salud
@@ -100,6 +101,7 @@ def crear_app(
     app.include_router(crear_router_salud(lambda: base_disponible(motor)))
     app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
+    app.include_router(crear_router_membresias(motor=motor, deps=deps, reloj=reloj, config=config))
     app.include_router(
         crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
     )

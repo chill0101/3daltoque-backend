@@ -306,3 +306,227 @@ analisis_archivos = Table(
     Column("motivo_error", Text),
     _instante("creado_en"),
 )
+
+# --- PR 4: Configuración, soporte, membresías y pagos (F11) ---
+
+configuraciones_versiones = Table(
+    "configuraciones_versiones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("dominio", Text, nullable=False),
+    Column("numero", Integer, nullable=False),
+    Column("valores", JSONB, nullable=False),
+    Column("creada_por", Uuid, ForeignKey("usuarios.id")),
+    Column("motivo", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("dominio", "numero", name="uq_configuraciones_dominio_numero"),
+)
+
+activaciones_configuracion = Table(
+    "activaciones_configuracion",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column(
+        "configuracion_version_id",
+        Uuid,
+        ForeignKey("configuraciones_versiones.id"),
+        nullable=False,
+    ),
+    Column("dominio", Text, nullable=False),
+    _instante("vigente_desde"),
+    _instante("vigente_hasta", nullable=True),
+    Column("activada_por", Uuid, ForeignKey("usuarios.id")),
+    Column("cerrada_por", Uuid, ForeignKey("usuarios.id")),
+)
+
+casos_soporte = Table(
+    "casos_soporte",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("reportado_por", Uuid, ForeignKey("usuarios.id")),
+    Column("pedido_id", Uuid),
+    Column("revision_id", Uuid),
+    Column("solicitud_id", Uuid),
+    Column("pago_id", Uuid),
+    Column("asignado_a", Uuid, ForeignKey("usuarios.id")),
+    Column("tipo", Text, nullable=False),
+    Column("descripcion", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    Column("resolucion", Text),
+    _instante("creado_en"),
+    _instante("cerrado_en", nullable=True),
+)
+
+planes_membresia_versiones = Table(
+    "planes_membresia_versiones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("codigo_plan", Text, nullable=False),
+    Column("numero", Integer, nullable=False),
+    Column("importe", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("periodo_unidad", Text, nullable=False),
+    Column("periodo_cantidad", Integer, nullable=False),
+    Column("condiciones", JSONB, nullable=False),
+    Column("configuracion_version_id", Uuid, ForeignKey("configuraciones_versiones.id")),
+    Column("creado_por", Uuid, ForeignKey("usuarios.id")),
+    _instante("creado_en"),
+    UniqueConstraint("codigo_plan", "numero", name="uq_planes_membresia_codigo_numero"),
+)
+
+membresias_maker = Table(
+    "membresias_maker",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    _instante("habilitado_inicial_en", nullable=True),
+    Column("es_fundador", Boolean, nullable=False),
+    Column("fundador_configuracion_id", Uuid, ForeignKey("configuraciones_versiones.id")),
+    Column("fundador_asignado_por", Uuid, ForeignKey("usuarios.id")),
+    _instante("fundador_asignado_en", nullable=True),
+    _instante("creado_en"),
+    UniqueConstraint("maker_id", name="uq_membresias_maker_id"),
+)
+
+compras_membresia = Table(
+    "compras_membresia",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("membresia_id", Uuid, ForeignKey("membresias_maker.id"), nullable=False),
+    Column("plan_version_id", Uuid, ForeignKey("planes_membresia_versiones.id"), nullable=False),
+    Column("importe", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("periodo_unidad", Text, nullable=False),
+    Column("periodo_cantidad", Integer, nullable=False),
+    Column("condiciones_aceptadas", JSONB, nullable=False),
+    Column("clave_operacion", Text, nullable=False),
+    Column("modo", Text, nullable=False),
+    Column("entorno_aplicacion", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    _instante("creado_en"),
+    UniqueConstraint("membresia_id", "clave_operacion", name="uq_compras_membresia_clave"),
+)
+
+periodos_membresia = Table(
+    "periodos_membresia",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("membresia_id", Uuid, ForeignKey("membresias_maker.id"), nullable=False),
+    Column("origen", Text, nullable=False),
+    Column("clave_origen", Text, nullable=False),
+    Column("compra_id", Uuid, ForeignKey("compras_membresia.id")),
+    Column("configuracion_version_id", Uuid, ForeignKey("configuraciones_versiones.id")),
+    _instante("inicio_en"),
+    _instante("fin_en"),
+    Column("modo", Text, nullable=False),
+    Column("entorno_aplicacion", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("clave_origen", name="uq_periodos_membresia_clave_origen"),
+)
+
+cuentas_pago = Table(
+    "cuentas_pago",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("proveedor", Text, nullable=False),
+    Column("ambiente_proveedor", Text, nullable=False),
+    Column("cuenta_externa_id", Text, nullable=False),
+    Column("credenciales_ref", Text, nullable=False),
+    _instante("creado_en"),
+    Column("estado", Text, nullable=False),
+)
+
+pagos = Table(
+    "pagos",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("compra_id", Uuid, ForeignKey("compras_membresia.id"), nullable=False),
+    Column("modo", Text, nullable=False),
+    Column("entorno_aplicacion", Text, nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("importe_debido", Numeric(12, 2), nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("conciliacion_estado", Text, nullable=False),
+    _instante("creado_en"),
+    _instante("actualizado_en"),
+)
+
+intentos_pago = Table(
+    "intentos_pago",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pago_id", Uuid, ForeignKey("pagos.id"), nullable=False),
+    Column("cuenta_pago_id", Uuid, ForeignKey("cuentas_pago.id"), nullable=False),
+    Column("proveedor", Text, nullable=False),
+    Column("ambiente_proveedor", Text, nullable=False),
+    Column("modo", Text, nullable=False),
+    Column("clave_operacion", Text, nullable=False),
+    Column("referencia_negocio", Text, nullable=False),
+    Column("referencia_checkout", Text),
+    Column("importe_solicitado", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("ultimo_error", Text),
+    _instante("creado_en"),
+    _instante("actualizado_en"),
+    UniqueConstraint("pago_id", "clave_operacion", name="uq_intentos_pago_clave"),
+)
+
+operaciones_pago = Table(
+    "operaciones_pago",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("intento_id", Uuid, ForeignKey("intentos_pago.id"), nullable=False),
+    Column("cuenta_pago_id", Uuid, ForeignKey("cuentas_pago.id"), nullable=False),
+    Column("proveedor", Text, nullable=False),
+    Column("ambiente_proveedor", Text, nullable=False),
+    Column("tipo_recurso", Text, nullable=False),
+    Column("recurso_externo_id", Text, nullable=False),
+    Column("tipo_operacion", Text, nullable=False),
+    Column("estado_proveedor", Text, nullable=False),
+    Column("estado_local", Text, nullable=False),
+    Column("importe_bruto", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("costo_proveedor_real", Numeric(12, 2)),
+    _instante("ocurrida_en"),
+    _instante("verificada_en"),
+)
+
+eventos_proveedor = Table(
+    "eventos_proveedor",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("cuenta_pago_id", Uuid, ForeignKey("cuentas_pago.id"), nullable=False),
+    Column("evento_externo_id", Text, nullable=False),
+    Column("tipo_evento", Text, nullable=False),
+    Column("recurso_externo_id", Text, nullable=False),
+    Column("operacion_pago_id", Uuid, ForeignKey("operaciones_pago.id")),
+    Column("estado_procesamiento", Text, nullable=False),
+    Column("payload_minimo", JSONB, nullable=False),
+    _instante("recibido_en"),
+    _instante("procesado_en", nullable=True),
+    Column("error_procesamiento", Text),
+    UniqueConstraint(
+        "cuenta_pago_id", "evento_externo_id", name="uq_eventos_proveedor_cuenta_evento"
+    ),
+)
+
+reembolsos = Table(
+    "reembolsos",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pago_id", Uuid, ForeignKey("pagos.id"), nullable=False),
+    Column("operacion_cobro_id", Uuid, ForeignKey("operaciones_pago.id")),
+    Column("operacion_resultado_id", Uuid, ForeignKey("operaciones_pago.id")),
+    Column("solicitado_por", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("monto", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("motivo", Text, nullable=False),
+    Column("clave_operacion", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("pago_id", "clave_operacion", name="uq_reembolsos_pago_clave"),
+)

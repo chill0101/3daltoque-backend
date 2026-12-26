@@ -63,6 +63,7 @@ trabajos = Table(
     UniqueConstraint("tipo", "clave_deduplicacion", name="uq_trabajos_tipo_clave"),
     CheckConstraint(f"estado IN ({_VALORES})", name="ck_trabajos_estado"),
     Index("ix_trabajos_disponibles", "estado", "proxima_ejecucion_en"),
+    Index("ix_trabajos_en_proceso_reserva", "estado", "reservado_hasta"),
 )
 
 # La FK actor_usuario_id -> usuarios se agrega con la migración de identidad.

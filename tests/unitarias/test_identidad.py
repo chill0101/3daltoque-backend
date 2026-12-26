@@ -252,12 +252,15 @@ def test_renovacion_se_propaga_incluso_si_la_guarda_rechaza(escenario) -> None:
         ("set-cookie", "rastreo=1; Path=/"),
         ("set-auth-token", "token-renovado"),
     ]
+    # Para Bearer solo se propaga set-auth-token, sin inyectar cookies.
     respuesta = escenario.get("/maker")
     assert respuesta.status_code == 403
-    assert respuesta.headers.get_list("set-cookie") == [renovada]
+    assert respuesta.headers.get_list("set-cookie") == []
     assert respuesta.headers["set-auth-token"] == "token-renovado"
     escenario.cliente.cookies.clear()
+    # Para Cookie solo se propaga la cookie de sesión configurada.
     con_cookie = escenario.cliente.get("/recurso", headers=cookie())
+    assert con_cookie.headers.get_list("set-cookie") == [renovada]
     assert "set-auth-token" not in con_cookie.headers
 
 

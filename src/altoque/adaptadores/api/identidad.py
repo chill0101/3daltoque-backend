@@ -26,7 +26,7 @@ from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
 
 METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
-_BEARER = re.compile(r"[Bb]earer ([A-Za-z0-9._~+/=%-]{1,4096})")
+_BEARER = re.compile(r"(?i:bearer) ([A-Za-z0-9._~+/=%-]{1,4096})")
 # Caracteres admitidos en un valor de cookie (RFC 6265), sin separadores.
 _VALOR_COOKIE = re.compile(r"[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{1,4096}")
 
@@ -62,13 +62,15 @@ def crear_dependencias(
 ) -> DependenciasIdentidad:
     def sesion(request: Request) -> SesionExterna:
         credencial = extraer_credencial(request, nombre_cookie)
-        # Protección CSRF por origen para mutaciones autenticadas con cookie.
-        if (
-            isinstance(credencial, CredencialCookie)
-            and request.method not in METODOS_SEGUROS
-            and request.headers.get("origin") not in origenes_permitidos
-        ):
-            raise e.ErrorAplicacion(e.ACTION_FORBIDDEN, "La acción no está permitida.")
+        # Protección CSRF por origen y Content-Type JSON en mutaciones con cookie.
+        if isinstance(credencial, CredencialCookie) and request.method not in METODOS_SEGUROS:
+            if request.headers.get("origin") not in origenes_permitidos:
+                raise e.ErrorAplicacion(e.ACTION_FORBIDDEN, "La acción no está permitida.")
+            content_length = request.headers.get("content-length", "0")
+            tiene_cuerpo = content_length not in ("", "0") or "transfer-encoding" in request.headers
+            tipo = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if tiene_cuerpo and tipo != "application/json":
+                raise e.ErrorAplicacion(e.ACTION_FORBIDDEN, "La acción no está permitida.")
         resuelta = autenticar(credencial, resolver, reloj)
         # Se agregan a la respuesta aunque una guarda posterior la rechace.
         request.state.cabeceras_respuesta = (

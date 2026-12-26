@@ -86,6 +86,8 @@ class Cola:
 
     def publicar_pendientes(self, lote: int = 50) -> int:
         """Convierte eventos pendientes en trabajos de los tipos con manejador."""
+        if not self._manejadores:
+            return 0
         with self._motor.begin() as conexion:
             filas = conexion.execute(
                 select(eventos_salida)
@@ -123,9 +125,11 @@ class Cola:
 
     def reservar(self) -> uuid.UUID | None:
         """Toma un trabajo disponible o uno cuya reserva venció."""
+        if not self._manejadores:
+            return None
         ahora = self._reloj.ahora()
         with self._motor.begin() as conexion:
-            while True:
+            for _ in range(50):
                 fila = conexion.execute(
                     select(trabajos.c.id, trabajos.c.intentos)
                     .where(
@@ -152,7 +156,12 @@ class Cola:
                     conexion.execute(
                         update(trabajos)
                         .where(trabajos.c.id == fila.id)
-                        .values(estado="fallido", reservado_por=None, reservado_hasta=None)
+                        .values(
+                            estado="fallido",
+                            reservado_por=None,
+                            reservado_hasta=None,
+                            ultimo_error="reserva_vencida",
+                        )
                     )
                     continue
                 conexion.execute(
@@ -166,6 +175,7 @@ class Cola:
                     )
                 )
                 return uuid.UUID(str(fila.id))
+            return None
 
     def ejecutar(self, trabajo_id: uuid.UUID) -> bool:
         """Ejecuta un trabajo reservado. Devuelve True si produjo el efecto."""

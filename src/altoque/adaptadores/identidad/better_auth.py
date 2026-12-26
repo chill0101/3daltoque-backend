@@ -110,14 +110,13 @@ class ResolverBetterAuth:
 
 
 def _renovacion(respuesta: httpx.Response, credencial: Credencial) -> tuple[tuple[str, str], ...]:
-    """Solo la cookie de sesión y, para Bearer, `set-auth-token`."""
+    """Propaga solo la credencial correspondiente al transporte usado."""
+    if isinstance(credencial, CredencialBearer):
+        token = respuesta.headers.get("set-auth-token")
+        return (("set-auth-token", token),) if token else ()
     cabeceras = [
         ("set-cookie", valor)
         for valor in respuesta.headers.get_list("set-cookie")
-        if valor.split("=", 1)[0].strip() in (COOKIE_SEGURA, COOKIE_LOCAL)
+        if valor.split("=", 1)[0].strip() == credencial.nombre
     ]
-    if isinstance(credencial, CredencialBearer):
-        token = respuesta.headers.get("set-auth-token")
-        if token:
-            cabeceras.append(("set-auth-token", token))
     return tuple(cabeceras)

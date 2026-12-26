@@ -74,9 +74,12 @@ def registrar_manejadores(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def _http(request: Request, error: HTTPException) -> JSONResponse:
         code, message = {
+            400: (e.VALIDATION_FAILED, "Revisá los datos enviados."),
             401: (e.AUTHENTICATION_REQUIRED, "Iniciá sesión para continuar."),
             403: (e.ACTION_FORBIDDEN, "La acción no está permitida."),
             404: (e.RESOURCE_UNAVAILABLE, "El recurso no está disponible."),
-        }.get(error.status_code, ("http_error", "La solicitud no pudo procesarse."))
+            405: (e.ACTION_FORBIDDEN, "El método no está permitido."),
+            429: (e.USAGE_LIMIT_REACHED, "Alcanzaste el límite de uso temporal."),
+        }.get(error.status_code, (ERROR_INTERNO, "La solicitud no pudo procesarse."))
         headers = dict(error.headers) if error.headers else None
         return respuesta_error(request, error.status_code, code, message, headers=headers)

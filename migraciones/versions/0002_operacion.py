@@ -54,6 +54,7 @@ def upgrade() -> None:
         sa.CheckConstraint(f"estado IN ({_ESTADOS})", name="ck_trabajos_estado"),
     )
     op.create_index("ix_trabajos_disponibles", "trabajos", ["estado", "proxima_ejecucion_en"])
+    op.create_index("ix_trabajos_en_proceso_reserva", "trabajos", ["estado", "reservado_hasta"])
     op.create_table(
         "auditoria",
         sa.Column("id", sa.Uuid, primary_key=True),

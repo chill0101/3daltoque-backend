@@ -756,6 +756,16 @@
               }
             }
           },
+          "302": {
+            "description": "Retorno autorizado al cliente.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Error de identidad; formato nativo code y message.",
             "content": {
@@ -821,16 +831,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBetterAuth"
-                }
-              }
-            }
-          },
-          "302": {
-            "description": "Retorno autorizado al cliente.",
-            "headers": {
-              "Location": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -1222,6 +1222,16 @@
               }
             }
           },
+          "201": {
+            "description": "Perfil Cliente vinculado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerfilAcceso"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Solicitud o notificación inválida",
             "content": {
@@ -1298,16 +1308,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Perfil Cliente vinculado.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PerfilAcceso"
                 }
               }
             }
@@ -12543,7 +12543,14 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Control satisfactorio"
+            "description": "Control satisfactorio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstadoSalud"
+                }
+              }
+            }
           },
           "400": {
             "description": "Solicitud HTTP inválida"
@@ -12563,15 +12570,68 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Control satisfactorio"
+            "description": "Control satisfactorio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstadoSalud"
+                }
+              }
+            }
           },
           "400": {
             "description": "Solicitud HTTP inválida"
           },
           "503": {
-            "description": "Dependencia indispensable no disponible"
+            "description": "Dependencia indispensable no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstadoSalud"
+                }
+              }
+            }
           }
         }
+      }
+    },
+    "/condiciones/vigentes": {
+      "get": {
+        "operationId": "f01_get_condiciones_vigentes",
+        "tags": [
+          "F01"
+        ],
+        "summary": "Consultar condiciones vigentes para el alta Cliente",
+        "description": "Devuelve los documentos vigentes de términos y condiciones con su UUID y marcador provisional C-14.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Lista de condiciones vigentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaCondicionesVigentes"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependencia indispensable temporalmente indisponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requisitos": [
+          "RF-01.1"
+        ],
+        "x-casos-de-uso": [
+          "CU-13"
+        ]
       }
     }
   },
@@ -16048,6 +16108,79 @@
         ],
         "additionalProperties": false,
         "description": "Identidad de negocio y capacidades calculadas por FastAPI desde la sesión vigente. admin_expires_at aplica al acceso administrativo."
+      },
+      "EstadoSalud": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "CondicionVigente": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documento_tipo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "documento_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "documento_hash": {
+            "type": "string",
+            "minLength": 1
+          },
+          "referencia_documento": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provisional": {
+            "type": "boolean"
+          },
+          "vigente_desde": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "documento_tipo",
+          "documento_version",
+          "documento_hash",
+          "referencia_documento",
+          "provisional",
+          "vigente_desde"
+        ],
+        "additionalProperties": false
+      },
+      "ListaCondicionesVigentes": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CondicionVigente"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
       }
     }
   }

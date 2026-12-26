@@ -6,15 +6,30 @@ from pathlib import Path
 import pytest
 
 RAIZ = Path(__file__).parents[2] / "src" / "altoque"
-INFRAESTRUCTURA = ("fastapi", "starlette", "sqlalchemy", "alembic", "psycopg", "pydantic")
+INFRAESTRUCTURA = (
+    "fastapi",
+    "starlette",
+    "sqlalchemy",
+    "alembic",
+    "psycopg",
+    "pydantic",
+    "httpx",
+    "uvicorn",
+)
 PROHIBIDOS = {
     "dominio": (
         *INFRAESTRUCTURA,
         "altoque.aplicacion",
         "altoque.adaptadores",
         "altoque.composicion",
+        "altoque.worker",
     ),
-    "aplicacion": (*INFRAESTRUCTURA, "altoque.adaptadores", "altoque.composicion"),
+    "aplicacion": (
+        *INFRAESTRUCTURA,
+        "altoque.adaptadores",
+        "altoque.composicion",
+        "altoque.worker",
+    ),
 }
 
 

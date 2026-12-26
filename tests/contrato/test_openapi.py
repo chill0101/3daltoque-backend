@@ -31,6 +31,7 @@ def rutas_sin_contrato(app: FastAPI) -> set[tuple[str, str]]:
         (metodo, str(contexto.path))
         for contexto in iter_route_contexts(app.routes)
         for metodo in contexto.methods or ()
+        if not str(contexto.path).startswith("/__test/")
     }
     assert implementadas, "no se detectaron rutas"
     return implementadas - operaciones_del_contrato()

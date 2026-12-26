@@ -7,6 +7,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -815,4 +816,121 @@ producto_archivos = Table(
     Column("archivo_id", Uuid, ForeignKey("archivos.id"), primary_key=True),
     Column("rol", Text, nullable=False),
     Column("orden", Integer, nullable=False),
+)
+
+revisiones_resultado = Table(
+    "revisiones_resultado",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), nullable=False),
+    Column("numero", Integer, nullable=False),
+    Column("presentada_por", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("comentario_maker", Text),
+    _instante("presentada_en", nullable=True),
+    _instante("creado_en"),
+    UniqueConstraint("pedido_id", "numero", name="uq_revisiones_pedido_numero"),
+    UniqueConstraint("pedido_id", "id", name="uq_revisiones_pedido_id"),
+)
+
+evidencias = Table(
+    "evidencias",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("revision_id", Uuid, ForeignKey("revisiones_resultado.id"), nullable=False),
+    Column("archivo_id", Uuid, ForeignKey("archivos.id"), nullable=False),
+    Column("descripcion", Text),
+    Column("orden", Integer, nullable=False),
+    UniqueConstraint("revision_id", "archivo_id", name="uq_evidencias_revision_archivo"),
+    UniqueConstraint("revision_id", "orden", name="uq_evidencias_revision_orden"),
+)
+
+decisiones_revision = Table(
+    "decisiones_revision",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("revision_id", Uuid, ForeignKey("revisiones_resultado.id"), nullable=False),
+    Column("cliente_id", Uuid, ForeignKey("clientes.usuario_id"), nullable=False),
+    Column("decision", Text, nullable=False),
+    Column("observacion", Text),
+    Column("clave_operacion", Text, nullable=False),
+    _instante("decidida_en"),
+    UniqueConstraint(
+        "revision_id", "cliente_id", "clave_operacion", name="uq_decisiones_revision_clave"
+    ),
+)
+
+puntos_encuentro = Table(
+    "puntos_encuentro",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("ubicacion_id", Uuid, ForeignKey("ubicaciones.id"), nullable=False),
+    Column("creado_por", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("etiqueta", Text, nullable=False),
+    Column("indicaciones", Text),
+    Column("activo", Boolean, nullable=False, server_default="true"),
+    _instante("creado_en"),
+)
+
+entregas = Table(
+    "entregas",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), nullable=False),
+    Column("revision_aprobada_id", Uuid, nullable=False),
+    Column("punto_encuentro_id", Uuid, ForeignKey("puntos_encuentro.id")),
+    Column("estado", Text, nullable=False),
+    _instante("fecha_hora_acordada", nullable=True),
+    _instante("acordada_en", nullable=True),
+    _instante("completada_en", nullable=True),
+    Column("clave_operacion_cierre", Text),
+    Column("version", Integer, nullable=False, server_default="1"),
+    Column("propuesta_por", Uuid, ForeignKey("usuarios.id")),
+    Column("aceptada_por", Uuid, ForeignKey("usuarios.id")),
+    UniqueConstraint("pedido_id", name="uq_entregas_pedido_id"),
+    ForeignKeyConstraint(
+        ["pedido_id", "revision_aprobada_id"],
+        ["revisiones_resultado.pedido_id", "revisiones_resultado.id"],
+        name="fk_entregas_revision_pedido",
+    ),
+)
+
+confirmaciones_entrega = Table(
+    "confirmaciones_entrega",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("entrega_id", Uuid, ForeignKey("entregas.id"), nullable=False),
+    Column("actor_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("mecanismo", Text, nullable=False),
+    Column("verificacion_ref", Text),
+    Column("resultado", Text, nullable=False),
+    Column("clave_operacion", Text, nullable=False),
+    _instante("confirmada_en"),
+    UniqueConstraint("entrega_id", "actor_id", "clave_operacion", name="uq_confirmaciones_clave"),
+)
+
+mensajes = Table(
+    "mensajes",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("conversacion_id", Uuid, ForeignKey("conversaciones.id"), nullable=False),
+    Column("remitente_id", Uuid, nullable=False),
+    Column("clave_cliente", Text, nullable=False),
+    Column("texto", Text),
+    _instante("enviado_en"),
+    UniqueConstraint(
+        "conversacion_id", "remitente_id", "clave_cliente", name="uq_mensajes_clave_cliente"
+    ),
+    ForeignKeyConstraint(
+        ["conversacion_id", "remitente_id"],
+        ["participantes_conversacion.conversacion_id", "participantes_conversacion.usuario_id"],
+        name="fk_mensajes_participante",
+    ),
+)
+
+mensaje_archivos = Table(
+    "mensaje_archivos",
+    metadata,
+    Column("mensaje_id", Uuid, ForeignKey("mensajes.id"), primary_key=True),
+    Column("archivo_id", Uuid, ForeignKey("archivos.id"), primary_key=True),
 )

@@ -74,7 +74,9 @@ def motor(url_pruebas: str):
     with motor.begin() as conexion:
         conexion.execute(
             text(
-                "TRUNCATE producto_archivos, producto_versiones, productos_maker, "
+                "TRUNCATE mensaje_archivos, mensajes, confirmaciones_entrega, entregas, "
+                "puntos_encuentro, decisiones_revision, evidencias, revisiones_resultado, "
+                "producto_archivos, producto_versiones, productos_maker, "
                 "portfolio_archivos, portfolio_trabajos, "
                 "participantes_conversacion, conversaciones, historial_pedidos, "
                 "condiciones_pedido, pedidos, propuestas_cambio_oferta, oferta_versiones, "

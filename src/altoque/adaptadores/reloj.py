@@ -30,4 +30,3 @@ class RelojAjustable:
     def reiniciar(self) -> None:
         self._fijo = None
         self._desplazamiento = timedelta(0)
-

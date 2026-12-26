@@ -1,15 +1,22 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
+from altoque.adaptadores.api.archivos_rutas import (
+    crear_router_archivos,
+    crear_router_storage_local,
+)
 from altoque.adaptadores.api.correlacion import registrar_correlacion
 from altoque.adaptadores.api.errores import registrar_manejadores
 from altoque.adaptadores.api.identidad import crear_dependencias
 from altoque.adaptadores.api.identidad_rutas import crear_router_identidad
+from altoque.adaptadores.api.perfiles_rutas import crear_router_perfiles
 from altoque.adaptadores.api.pruebas import crear_router_pruebas
 from altoque.adaptadores.api.salud import crear_router_salud
+from altoque.adaptadores.archivos.local import AlmacenamientoLocal
 from altoque.adaptadores.identidad.better_auth import (
     COOKIE_LOCAL,
     COOKIE_SEGURA,
@@ -55,6 +62,11 @@ def crear_app(
         resolver = _ResolverNoConfigurado()
 
     cuentas = RepositorioCuentasSql(motor)
+    almacenamiento = AlmacenamientoLocal(
+        Path(config.storage_dir),
+        config.cursor_secret.get_secret_value().encode("utf-8"),
+        config.public_api_url,
+    )
     nombre_cookie = COOKIE_SEGURA if config.auth_cookie_segura else COOKIE_LOCAL
     deps = crear_dependencias(
         resolver=resolver,
@@ -82,10 +94,16 @@ def crear_app(
     app.state.reloj = reloj
     app.state.deps = deps
     app.state.cuentas = cuentas
+    app.state.almacenamiento = almacenamiento
     registrar_manejadores(app)
     registrar_correlacion(app)
     app.include_router(crear_router_salud(lambda: base_disponible(motor)))
     app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
+    app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
+    app.include_router(
+        crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
+    )
+    app.include_router(crear_router_storage_local(almacenamiento=almacenamiento, reloj=reloj))
     if isinstance(reloj, RelojAjustable):
         app.include_router(crear_router_pruebas(reloj))
 

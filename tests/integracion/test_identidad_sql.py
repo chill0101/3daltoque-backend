@@ -39,9 +39,7 @@ class ResolverFalso:
         return SesionResuelta(sesion) if sesion else None
 
 
-def _sembrar_condicion(
-    motor, vigente: bool = True, ahora: datetime | None = None
-) -> uuid.UUID:
+def _sembrar_condicion(motor, vigente: bool = True, ahora: datetime | None = None) -> uuid.UUID:
     cid = uuid.uuid4()
     ref = ahora or datetime.now(UTC)
     with motor.begin() as cx:
@@ -64,7 +62,7 @@ def _sembrar_auth_user(motor, auth_id: str, email: str) -> None:
     with motor.begin() as cx:
         cx.execute(
             text(
-                "INSERT INTO auth_users (id, name, email, \"emailVerified\") "
+                'INSERT INTO auth_users (id, name, email, "emailVerified") '
                 "VALUES (:id, :name, :email, FALSE)"
             ),
             {"id": auth_id, "name": "Persona", "email": email},

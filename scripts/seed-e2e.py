@@ -8,10 +8,17 @@ from datetime import UTC, datetime
 from sqlalchemy.dialects.postgresql import insert
 
 from altoque.adaptadores.persistencia.base import crear_motor
-from altoque.adaptadores.persistencia.tablas import condiciones_versiones
+from altoque.adaptadores.persistencia.tablas import condiciones_versiones, materiales
 
 CONDICION_DEMO_ID = uuid.UUID("11111111-1111-4111-8111-111111111101")
 TEXTO_CONDICIONES_DEMO = "Versión de demostración, sin validez legal (PD-12 pendiente)."
+MATERIALES_BASE = (
+    (uuid.UUID("22222222-2222-4222-8222-222222222201"), "PLA", "PLA", "Filamento estándar"),
+    (uuid.UUID("22222222-2222-4222-8222-222222222202"), "PETG", "PETG", "Resistente y duradero"),
+    (uuid.UUID("22222222-2222-4222-8222-222222222203"), "ABS", "ABS", "Alta resistencia térmica"),
+    (uuid.UUID("22222222-2222-4222-8222-222222222204"), "TPU", "TPU", "Flexible"),
+    (uuid.UUID("22222222-2222-4222-8222-222222222205"), "RESINA", "Resina", "Alta definición"),
+)
 
 
 def seed_condiciones(database_url: str) -> None:
@@ -33,6 +40,18 @@ def seed_condiciones(database_url: str) -> None:
                 )
                 .on_conflict_do_nothing(index_elements=["documento_tipo", "documento_version"])
             )
+            for mat_id, codigo, nombre, desc in MATERIALES_BASE:
+                conexion.execute(
+                    insert(materiales)
+                    .values(
+                        id=mat_id,
+                        codigo=codigo,
+                        nombre=nombre,
+                        descripcion=desc,
+                        activo=True,
+                    )
+                    .on_conflict_do_nothing(index_elements=["codigo"])
+                )
     finally:
         motor.dispose()
 

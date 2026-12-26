@@ -2,12 +2,14 @@
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
 from altoque.dominio.identidad import CuentaLocal, Rol
+
+MAX_ANTIGUEDAD_ADMIN = timedelta(hours=8)
 
 
 @dataclass(frozen=True)
@@ -85,11 +87,29 @@ def obtener_actor(sesion: SesionExterna, cuentas: RepositorioCuentas) -> Actor:
 
 def exigir_rol(actor: Actor, rol: Rol) -> None:
     if rol is Rol.ADMINISTRADOR:
-        # DC-19 exige además antigüedad menor a 8 horas y capacidad específica.
         raise ValueError(
-            "Las rutas administrativas requieren el control de acceso del administrador, pendiente"
+            "Usar exigir_admin(actor, reloj, capacidad) para rutas administrativas (DC-19)."
         )
     if rol not in actor.cuenta.roles:
+        raise _denegado()
+
+
+def calcular_admin_expires_at(sesion: SesionExterna) -> datetime:
+    """DC-19: menor valor entre vencimiento de sesión y creación más 8 horas."""
+    return min(sesion.expira_en, sesion.creada_en + MAX_ANTIGUEDAD_ADMIN)
+
+
+def exigir_admin(actor: Actor, reloj: Reloj, capacidad: str | None = None) -> None:
+    """Aplica rol administrador, antigüedad < 8 h desde createdAt y capacidad granular (PD-14)."""
+    if Rol.ADMINISTRADOR not in actor.cuenta.roles:
+        raise _denegado()
+    limite = calcular_admin_expires_at(actor.sesion)
+    if reloj.ahora() >= limite:
+        raise e.ErrorAplicacion(
+            e.REAUTHENTICATION_REQUIRED,
+            "Volvé a iniciar sesión para continuar con esta acción administrativa.",
+        )
+    if capacidad is not None and capacidad not in actor.cuenta.capacidades_admin:
         raise _denegado()
 
 

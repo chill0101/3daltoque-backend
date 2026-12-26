@@ -50,9 +50,34 @@ def config_alembic(url: str) -> Config:
 
 @pytest.fixture
 def motor(url_pruebas: str):
+    motor_prev = crear_motor(url_pruebas)
+    with motor_prev.begin() as conexion:
+        # En pruebas aisladas del backend aseguramos la tabla mínima de Better Auth.
+        conexion.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS auth_users (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    "emailVerified" BOOLEAN NOT NULL DEFAULT FALSE,
+                    image TEXT,
+                    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        )
+    motor_prev.dispose()
     command.upgrade(config_alembic(url_pruebas), "head")
     motor = crear_motor(url_pruebas)
     with motor.begin() as conexion:
-        conexion.execute(text("TRUNCATE trabajos, eventos_salida, auditoria"))
+        conexion.execute(
+            text(
+                "TRUNCATE operaciones_idempotentes, aceptaciones_condiciones, clientes, "
+                "usuario_roles, auditoria, usuarios, condiciones_versiones, "
+                "trabajos, eventos_salida, auth_users CASCADE"
+            )
+        )
     yield motor
     motor.dispose()

@@ -6,20 +6,62 @@ from fastapi import FastAPI
 
 from altoque.adaptadores.api.correlacion import registrar_correlacion
 from altoque.adaptadores.api.errores import registrar_manejadores
+from altoque.adaptadores.api.identidad import crear_dependencias
+from altoque.adaptadores.api.identidad_rutas import crear_router_identidad
 from altoque.adaptadores.api.pruebas import crear_router_pruebas
 from altoque.adaptadores.api.salud import crear_router_salud
+from altoque.adaptadores.identidad.better_auth import (
+    COOKIE_LOCAL,
+    COOKIE_SEGURA,
+    ResolverBetterAuth,
+)
 from altoque.adaptadores.persistencia.base import base_disponible, crear_motor
+from altoque.adaptadores.persistencia.cuentas import RepositorioCuentasSql
 from altoque.adaptadores.registro import configurar_registro
 from altoque.adaptadores.reloj import RelojAjustable, RelojSistema
+from altoque.aplicacion.identidad import Credencial, ResolverSesion, SesionResuelta
 from altoque.composicion.config import Configuracion, Entorno, cargar_configuracion
+from altoque.dominio import errores as e
 
 
-def crear_app(configuracion: Configuracion | None = None) -> FastAPI:
+class _ResolverNoConfigurado:
+    def resolver(self, _credencial: Credencial) -> SesionResuelta | None:
+        raise e.ErrorAplicacion(
+            e.INTEGRATION_UNAVAILABLE, "El servicio de autenticación no está configurado."
+        )
+
+
+def crear_app(
+    configuracion: Configuracion | None = None,
+    *,
+    resolver_sesion: ResolverSesion | None = None,
+) -> FastAPI:
     config = configuracion or cargar_configuracion()
     configurar_registro("api")
     motor = crear_motor(config.database_url.get_secret_value())
     reloj: RelojSistema | RelojAjustable = (
         RelojAjustable() if config.entorno is Entorno.PRUEBA else RelojSistema()
+    )
+    adaptador_ba: ResolverBetterAuth | None = None
+    resolver: ResolverSesion
+    if resolver_sesion is not None:
+        resolver = resolver_sesion
+    elif config.auth_url is not None:
+        adaptador_ba = ResolverBetterAuth(
+            config.auth_url, timeout_segundos=config.auth_timeout_segundos
+        )
+        resolver = adaptador_ba
+    else:
+        resolver = _ResolverNoConfigurado()
+
+    cuentas = RepositorioCuentasSql(motor)
+    nombre_cookie = COOKIE_SEGURA if config.auth_cookie_segura else COOKIE_LOCAL
+    deps = crear_dependencias(
+        resolver=resolver,
+        cuentas=cuentas,
+        reloj=reloj,
+        nombre_cookie=nombre_cookie,
+        origenes_permitidos=config.origenes,
     )
 
     @asynccontextmanager
@@ -27,6 +69,8 @@ def crear_app(configuracion: Configuracion | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if adaptador_ba is not None:
+                adaptador_ba.cerrar()
             motor.dispose()
 
     # El contrato publicado es contrato/openapi.json; se desactiva el generado.
@@ -36,9 +80,12 @@ def crear_app(configuracion: Configuracion | None = None) -> FastAPI:
     app.state.motor = motor
     app.state.config = config
     app.state.reloj = reloj
+    app.state.deps = deps
+    app.state.cuentas = cuentas
     registrar_manejadores(app)
     registrar_correlacion(app)
     app.include_router(crear_router_salud(lambda: base_disponible(motor)))
+    app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
     if isinstance(reloj, RelojAjustable):
         app.include_router(crear_router_pruebas(reloj))
 

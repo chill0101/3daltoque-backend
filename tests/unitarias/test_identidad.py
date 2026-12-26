@@ -226,7 +226,7 @@ def test_rol_administrador_queda_bloqueado_hasta_su_guarda(escenario, reloj) -> 
     cuenta = CuentaLocal(DUENO, frozenset({Rol.ADMINISTRADOR}), True)
     ahora = reloj.ahora()
     actor = Actor(cuenta, SesionExterna("i", "a@prueba.test", True, ahora, ahora))
-    with pytest.raises(ValueError, match="administrador"):
+    with pytest.raises(ValueError, match="exigir_admin"):
         exigir_rol(actor, Rol.ADMINISTRADOR)
 
 

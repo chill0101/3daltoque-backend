@@ -530,3 +530,218 @@ reembolsos = Table(
     _instante("creado_en"),
     UniqueConstraint("pago_id", "clave_operacion", name="uq_reembolsos_pago_clave"),
 )
+
+# --- PR 5: Solicitudes, búsqueda, ofertas y pedidos base (F05..F10) ---
+
+solicitudes = Table(
+    "solicitudes",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("cliente_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("version_actual", Integer, nullable=False, server_default="1"),
+    Column("estado", Text, nullable=False),
+    _instante("expira_en", nullable=True),
+    _instante("creado_en"),
+    Column("tipo", Text, nullable=False),
+)
+
+solicitud_versiones = Table(
+    "solicitud_versiones",
+    metadata,
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), primary_key=True),
+    Column("numero", Integer, primary_key=True),
+    Column("archivo_stl_id", Uuid, ForeignKey("archivos.id")),
+    Column("material_id", Uuid, ForeignKey("materiales.id")),
+    Column("ubicacion_id", Uuid, ForeignKey("ubicaciones.id")),
+    Column("titulo", Text),
+    Column("descripcion", Text),
+    Column("color", Text),
+    Column("cantidad", Integer, nullable=False),
+    Column("unidad_declarada", Text),
+    Column("urgencia", Text),
+    Column("presupuesto_referencia", Numeric(12, 2)),
+    Column("moneda_referencia", Text),
+    _instante("publicada_en", nullable=True),
+    _instante("creado_en"),
+    Column("producto_id", Uuid),
+    Column("producto_version_numero", Integer),
+)
+
+estimaciones = Table(
+    "estimaciones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("solicitud_version_numero", Integer, nullable=False),
+    Column("analisis_archivo_id", Uuid, ForeignKey("analisis_archivos.id")),
+    Column("metodo", Text, nullable=False),
+    Column("version_metodo", Text, nullable=False),
+    Column("parametros", JSONB, nullable=False),
+    Column("monto_desde", Numeric(12, 2)),
+    Column("monto_hasta", Numeric(12, 2)),
+    Column("moneda", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("advertencias", JSONB),
+    _instante("creado_en"),
+)
+
+rondas_busqueda = Table(
+    "rondas_busqueda",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("solicitud_version_numero", Integer, nullable=False),
+    Column("numero", Integer, nullable=False),
+    Column("configuracion_version_id", Uuid, ForeignKey("configuraciones_versiones.id")),
+    Column("radio_metros", Integer, nullable=False),
+    Column("limite_makers", Integer, nullable=False),
+    Column("criterios_orden", JSONB, nullable=False),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("solicitud_id", "numero", name="uq_rondas_busqueda_sol_num"),
+)
+
+invitaciones_maker = Table(
+    "invitaciones_maker",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("ronda_id", Uuid, ForeignKey("rondas_busqueda.id"), nullable=False),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("distancia_metros", Numeric(12, 2)),
+    _instante("respondida_en", nullable=True),
+    Column("motivo_rechazo", Text),
+    _instante("creado_en"),
+    UniqueConstraint("ronda_id", "maker_id", name="uq_invitaciones_ronda_maker"),
+)
+
+ofertas = Table(
+    "ofertas",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("version_actual", Integer, nullable=False, server_default="1"),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("solicitud_id", "maker_id", name="uq_ofertas_solicitud_maker"),
+)
+
+oferta_versiones = Table(
+    "oferta_versiones",
+    metadata,
+    Column("oferta_id", Uuid, ForeignKey("ofertas.id"), primary_key=True),
+    Column("numero", Integer, primary_key=True),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("solicitud_version_numero", Integer, nullable=False),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("invitacion_id", Uuid, ForeignKey("invitaciones_maker.id")),
+    Column(
+        "configuracion_contratacion_version_id",
+        Uuid,
+        ForeignKey("configuraciones_versiones.id"),
+    ),
+    Column("precio", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("plazo_cantidad", Integer, nullable=False),
+    Column("plazo_unidad", Text, nullable=False),
+    _instante("vence_en"),
+    Column("condiciones", Text, nullable=False),
+    Column("observaciones", Text),
+    _instante("creado_en"),
+    Column("origen", Text, nullable=False),
+    Column("producto_id", Uuid),
+    Column("producto_version_numero", Integer),
+    Column("precio_unitario_catalogo", Numeric(12, 2)),
+    Column("cantidad_catalogo", Integer),
+)
+
+propuestas_cambio_oferta = Table(
+    "propuestas_cambio_oferta",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("oferta_id", Uuid, ForeignKey("ofertas.id"), nullable=False),
+    Column("version_origen", Integer, nullable=False),
+    Column("cliente_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("precio_total_propuesto", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("plazo_cantidad", Integer, nullable=False),
+    Column("plazo_unidad", Text, nullable=False),
+    Column("observacion", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("version_resultante", Integer),
+    Column("resuelta_por", Uuid, ForeignKey("usuarios.id")),
+    _instante("creada_en"),
+    _instante("resuelta_en", nullable=True),
+)
+
+pedidos = Table(
+    "pedidos",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("solicitud_id", Uuid, ForeignKey("solicitudes.id"), nullable=False),
+    Column("oferta_id", Uuid, ForeignKey("ofertas.id"), nullable=False),
+    Column("oferta_version_numero", Integer, nullable=False),
+    Column("cliente_id", Uuid, ForeignKey("usuarios.id"), nullable=False),
+    Column("maker_id", Uuid, ForeignKey("makers.id"), nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("revision_actual_id", Uuid),
+    Column("clave_aceptacion", Text, nullable=False),
+    Column("huella_aceptacion", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    _instante("confirmado_en"),
+    _instante("entrega_estimada_en", nullable=True),
+    _instante("cerrado_en", nullable=True),
+    UniqueConstraint("solicitud_id", name="uq_pedidos_solicitud_id"),
+    UniqueConstraint("cliente_id", "clave_aceptacion", name="uq_pedidos_cliente_clave"),
+)
+
+condiciones_pedido = Table(
+    "condiciones_pedido",
+    metadata,
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), primary_key=True),
+    Column("precio_pieza", Numeric(12, 2), nullable=False),
+    Column("moneda", Text, nullable=False),
+    Column("total_cliente_acordado", Numeric(12, 2), nullable=False),
+    _instante("fijadas_en"),
+    Column("producto_id", Uuid),
+    Column("producto_version_numero", Integer),
+    Column("cantidad_catalogo", Integer),
+    Column("precio_unitario_catalogo", Numeric(12, 2)),
+)
+
+historial_pedidos = Table(
+    "historial_pedidos",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), nullable=False),
+    Column("actor_id", Uuid, ForeignKey("usuarios.id")),
+    Column("origen_proceso", Text, nullable=False),
+    Column("estado_anterior", Text),
+    Column("estado_nuevo", Text, nullable=False),
+    Column("motivo", Text),
+    Column("clave_operacion", Text),
+    _instante("ocurrido_en"),
+)
+
+conversaciones = Table(
+    "conversaciones",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("pedido_id", Uuid, ForeignKey("pedidos.id"), nullable=False),
+    Column("estado", Text, nullable=False),
+    _instante("creado_en"),
+    UniqueConstraint("pedido_id", name="uq_conversaciones_pedido_id"),
+)
+
+participantes_conversacion = Table(
+    "participantes_conversacion",
+    metadata,
+    Column("conversacion_id", Uuid, ForeignKey("conversaciones.id"), primary_key=True),
+    Column("usuario_id", Uuid, ForeignKey("usuarios.id"), primary_key=True),
+    Column("tipo_participacion", Text, nullable=False),
+    Column("puede_enviar", Boolean, nullable=False),
+    Column("activo", Boolean, nullable=False),
+    _instante("autorizado_en"),
+)

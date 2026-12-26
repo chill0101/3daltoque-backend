@@ -17,6 +17,7 @@ from altoque.adaptadores.api.membresias_rutas import crear_router_membresias
 from altoque.adaptadores.api.perfiles_rutas import crear_router_perfiles
 from altoque.adaptadores.api.pruebas import crear_router_pruebas
 from altoque.adaptadores.api.salud import crear_router_salud
+from altoque.adaptadores.api.solicitudes_rutas import crear_router_solicitudes
 from altoque.adaptadores.archivos.local import AlmacenamientoLocal
 from altoque.adaptadores.identidad.better_auth import (
     COOKIE_LOCAL,
@@ -102,6 +103,7 @@ def crear_app(
     app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
     app.include_router(crear_router_membresias(motor=motor, deps=deps, reloj=reloj, config=config))
+    app.include_router(crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj))
     app.include_router(
         crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
     )

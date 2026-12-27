@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, Engine, func, insert, select, text, update
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
+from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
@@ -38,7 +39,7 @@ from altoque.adaptadores.persistencia.tablas import (
     ubicaciones,
 )
 from altoque.aplicacion.identidad import Actor, exigir_admin, exigir_rol
-from altoque.aplicacion.paginacion import validar_limite
+from altoque.aplicacion.paginacion import CodificadorCursor
 from altoque.aplicacion.puertos import Reloj
 from altoque.composicion.config import Cobros, Configuracion, Entorno
 from altoque.dominio import errores as e
@@ -278,6 +279,7 @@ def crear_router_membresias(
     deps: DependenciasIdentidad,
     reloj: Reloj,
     config: Configuracion,
+    codificador: CodificadorCursor,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     webhook_secret = config.cursor_secret.get_secret_value().encode("utf-8")
@@ -469,10 +471,10 @@ def crear_router_membresias(
     @router.get("/makers/me/membresia/compras")
     def listar_mis_compras(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         exigir_rol(actor, Rol.MAKER)
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             maker = cx.execute(
                 select(makers).where(makers.c.usuario_id == actor.cuenta.usuario_id)
@@ -488,12 +490,15 @@ def crear_router_membresias(
                 select(compras_membresia)
                 .where(compras_membresia.c.membresia_id == membresia.id)
                 .order_by(compras_membresia.c.creado_en.desc(), compras_membresia.c.id.desc())
-                .limit(lim)
             ).all()
-            return {
-                "items": [_serializar_compra(cx, f, maker.id) for f in filas],
-                "next_cursor": None,
-            }
+            items = [_serializar_compra(cx, f, maker.id) for f in filas]
+            return paginar_lista(
+                codificador,
+                items,
+                limit=limit,
+                cursor=cursor,
+                ambito=f"compras_mem:{actor.cuenta.usuario_id}",
+            )
 
     @router.post("/makers/me/membresia/compras")
     def crear_compra(

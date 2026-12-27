@@ -107,7 +107,11 @@ def crear_app(
     app.include_router(crear_router_salud(lambda: base_disponible(motor)))
     app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
-    app.include_router(crear_router_membresias(motor=motor, deps=deps, reloj=reloj, config=config))
+    app.include_router(
+        crear_router_membresias(
+            motor=motor, deps=deps, reloj=reloj, config=config, codificador=codificador
+        )
+    )
     app.include_router(
         crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj, codificador=codificador)
     )

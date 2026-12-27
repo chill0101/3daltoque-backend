@@ -1,4 +1,4 @@
-# Runner reproducible para agentes: verifica backend, contratos, mobile y frontend.
+﻿# Runner reproducible para agentes: verifica backend, contratos, mobile y frontend.
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -8,7 +8,9 @@ $mobile = Join-Path $root "3daltoque-mobile"
 
 Write-Host "== 1. Backend (ruff, mypy, pytest, OpenAPI 85/85, E2E) =="
 Set-Location $backend
-$env:ALTOQUE_TEST_DATABASE_URL = "postgresql+psycopg://altoque:altoque-local@127.0.0.1:55432/altoque_pruebas"
+if (-not $env:ALTOQUE_TEST_DATABASE_URL) {
+  throw "Definí ALTOQUE_TEST_DATABASE_URL antes de ejecutar verify-all-e2e.ps1."
+}
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\mypy.exe src
 .\.venv\Scripts\pytest.exe --basetemp="$env:TEMP\altoque-pytest" -q

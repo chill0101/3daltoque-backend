@@ -126,8 +126,8 @@ def _registrar_aviso(
     ).scalar_one()
     if not correo_on:
         return
-    u = cx.execute(select(usuarios.c.auth_user_id).where(usuarios.c.id == destinatario_id)).first()
-    destino = f"{u.auth_user_id}@altoque.local" if u else f"{destinatario_id}@altoque.local"
+    u = cx.execute(select(usuarios.c.email).where(usuarios.c.id == destinatario_id)).first()
+    destino = str(u.email) if u else f"{destinatario_id}@altoque.local"
     env_prev = cx.execute(
         select(envios_notificacion.c.id).where(
             envios_notificacion.c.notificacion_id == notif_id,

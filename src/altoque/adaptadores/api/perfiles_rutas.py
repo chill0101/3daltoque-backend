@@ -179,6 +179,7 @@ def _serializar_maker(cx: Any, fila: Any, es_titular: bool) -> dict[str, Any]:
         acciones.append(HABILITAR_MAKER)
     salida: dict[str, Any] = {
         "id": str(fila.id),
+        "version": int(fila.version),
         "nombre_publico": fila.nombre_publico,
         "estado": fila.estado,
         "disponible": bool(fila.disponible),
@@ -250,7 +251,11 @@ def crear_router_perfiles(
                     select(ubicaciones.c.zona_publica).where(ubicaciones.c.id == c.ubicacion_id)
                 ).first()
                 zona_txt = ub.zona_publica if ub else None
-            salida: dict[str, Any] = {"id": str(u.id), "acciones_permitidas": []}
+            salida: dict[str, Any] = {
+                "id": str(u.id),
+                "version": int(c.version),
+                "acciones_permitidas": [],
+            }
             if u.nombre:
                 salida["nombre"] = u.nombre
             if zona_txt:
@@ -314,7 +319,11 @@ def crear_router_perfiles(
             )
             u = cx.execute(select(usuarios).where(usuarios.c.id == actor.cuenta.usuario_id)).first()
             assert u is not None
-            resp: dict[str, Any] = {"id": str(u.id), "acciones_permitidas": []}
+            resp: dict[str, Any] = {
+                "id": str(u.id),
+                "version": int(c.version + 1),
+                "acciones_permitidas": [],
+            }
             if u.nombre:
                 resp["nombre"] = u.nombre
             if datos.ubicacion_id or c.ubicacion_id:

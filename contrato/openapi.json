@@ -14307,6 +14307,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
           "nombre": {
             "type": "string",
             "minLength": 1
@@ -14334,6 +14338,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
           },
           "descripcion": {
             "type": "string",

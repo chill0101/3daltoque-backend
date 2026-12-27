@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, delete, insert, select, update
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.api.membresias_rutas import tiene_acceso_comercial
+from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
 from altoque.adaptadores.api.solicitudes_rutas import PlazoInput, _plazo_timedelta
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
@@ -41,7 +42,7 @@ from altoque.adaptadores.persistencia.tablas import (
     ubicaciones,
 )
 from altoque.aplicacion.identidad import Actor, exigir_rol
-from altoque.aplicacion.paginacion import validar_limite
+from altoque.aplicacion.paginacion import CodificadorCursor
 from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
 from altoque.dominio.dinero import formatear_importe, redondear_importe
@@ -218,6 +219,7 @@ def crear_router_catalogo(
     motor: Engine,
     deps: DependenciasIdentidad,
     reloj: Reloj,
+    codificador: CodificadorCursor,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -225,9 +227,10 @@ def crear_router_catalogo(
 
     @router.get("/makers/{id}/portfolio")
     def listar_portfolio_publico(
-        id: uuid.UUID, limit: Annotated[int | None, Query()] = None
+        id: uuid.UUID,
+        cursor: Annotated[str | None, Query()] = None,
+        limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             filas = cx.execute(
                 select(portfolio_trabajos)
@@ -236,9 +239,11 @@ def crear_router_catalogo(
                     portfolio_trabajos.c.estado == "publicado",
                 )
                 .order_by(portfolio_trabajos.c.creado_en.desc())
-                .limit(lim)
             ).all()
-            return {"items": [_serializar_trabajo(cx, f) for f in filas], "next_cursor": None}
+            items = [_serializar_trabajo(cx, f) for f in filas]
+            return paginar_lista(
+                codificador, items, limit=limit, cursor=cursor, ambito=f"portfolio:{id}"
+            )
 
     @router.post("/makers/me/portfolio")
     def crear_portfolio(
@@ -396,10 +401,10 @@ def crear_router_catalogo(
     @router.get("/makers/me/productos")
     def listar_mis_productos(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         exigir_rol(actor, Rol.MAKER)
-        lim = validar_limite(limit)
         limite_borrador = reloj.ahora() - timedelta(days=DIAS_BORRADOR_PRODUCTO)
         with motor.connect() as cx:
             mk = cx.execute(
@@ -416,7 +421,6 @@ def crear_router_catalogo(
                     | (productos_maker.c.actualizado_en > limite_borrador),
                 )
                 .order_by(productos_maker.c.actualizado_en.desc())
-                .limit(lim)
             ).all()
             items = []
             for p in filas:
@@ -428,13 +432,15 @@ def crear_router_catalogo(
                 ).first()
                 if v is not None:
                     items.append(_serializar_producto(cx, p, v))
-            return {"items": items, "next_cursor": None}
+            ambito = f"mis_productos:{actor.cuenta.usuario_id}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.get("/makers/{id}/productos")
     def listar_productos_maker(
-        id: uuid.UUID, limit: Annotated[int | None, Query()] = None
+        id: uuid.UUID,
+        cursor: Annotated[str | None, Query()] = None,
+        limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             filas = cx.execute(
                 select(productos_maker)
@@ -443,7 +449,6 @@ def crear_router_catalogo(
                     productos_maker.c.estado == "publicado",
                 )
                 .order_by(productos_maker.c.actualizado_en.desc())
-                .limit(lim)
             ).all()
             items = []
             for p in filas:
@@ -455,7 +460,9 @@ def crear_router_catalogo(
                 ).first()
                 if v is not None:
                     items.append(_serializar_producto(cx, p, v))
-            return {"items": items, "next_cursor": None}
+            return paginar_lista(
+                codificador, items, limit=limit, cursor=cursor, ambito=f"productos:{id}"
+            )
 
     @router.get("/productos/{id}")
     def get_producto(id: uuid.UUID) -> dict[str, Any]:

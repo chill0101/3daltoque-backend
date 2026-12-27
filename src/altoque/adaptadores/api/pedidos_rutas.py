@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, Engine, func, insert, select, update
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
+from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
@@ -43,9 +44,10 @@ from altoque.adaptadores.persistencia.tablas import (
     ubicaciones,
 )
 from altoque.aplicacion.identidad import Actor, exigir_rol
-from altoque.aplicacion.paginacion import validar_limite
+from altoque.aplicacion.paginacion import CodificadorCursor
 from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
+from altoque.dominio.acciones import VOLVER_A_BUSCAR
 from altoque.dominio.dinero import formatear_importe
 from altoque.dominio.identidad import Rol
 
@@ -293,6 +295,7 @@ def crear_router_pedidos(
     motor: Engine,
     deps: DependenciasIdentidad,
     reloj: Reloj,
+    codificador: CodificadorCursor,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -321,6 +324,17 @@ def crear_router_pedidos(
                 .order_by(rondas_busqueda.c.numero.desc())
                 .limit(1)
             ).first()
+            acciones_sol: list[str] = []
+            if sol.estado == "enviada" and ronda is not None:
+                from altoque.adaptadores.persistencia.tablas import invitaciones_maker
+
+                invs_cnt = cx.execute(
+                    select(func.count())
+                    .select_from(invitaciones_maker)
+                    .where(invitaciones_maker.c.ronda_id == ronda.id)
+                ).scalar_one()
+                if int(invs_cnt) == 0:
+                    acciones_sol.append(VOLVER_A_BUSCAR)
             res: dict[str, Any] = {
                 "id": str(sol.id),
                 "cliente_id": str(sol.cliente_id),
@@ -329,7 +343,7 @@ def crear_router_pedidos(
                 "estado": sol.estado,
                 "version": int(sol.version_actual),
                 "expira_en": sol.expira_en.isoformat() if sol.expira_en else None,
-                "acciones_permitidas": [],
+                "acciones_permitidas": acciones_sol,
             }
             if ronda is not None:
                 res["ultima_ronda"] = {
@@ -342,10 +356,10 @@ def crear_router_pedidos(
     @router.get("/makers/me/cola")
     def cola_maker(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         exigir_rol(actor, Rol.MAKER)
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             mk = _maker_de_usuario(cx, actor.cuenta.usuario_id)
             if mk is None:
@@ -357,17 +371,23 @@ def crear_router_pedidos(
                     pedidos.c.estado.notin_(list(ESTADOS_TERMINALES)),
                 )
                 .order_by(pedidos.c.confirmado_en.desc())
-                .limit(lim)
             ).all()
-            return {"items": [_serializar_pedido(cx, p) for p in filas], "next_cursor": None}
+            items = [_serializar_pedido(cx, p) for p in filas]
+            return paginar_lista(
+                codificador,
+                items,
+                limit=limit,
+                cursor=cursor,
+                ambito=f"cola:{actor.cuenta.usuario_id}",
+            )
 
     @router.get("/pedidos")
     def listar_pedidos(
         rol: Annotated[str, Query(pattern="^(cliente|maker)$")],
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         corte = reloj.ahora() - timedelta(days=30 * MESES_HISTORIAL_PEDIDOS)
         with motor.connect() as cx:
             if rol == "cliente":
@@ -382,9 +402,10 @@ def crear_router_pedidos(
                 select(pedidos)
                 .where(cond, pedidos.c.confirmado_en >= corte)
                 .order_by(pedidos.c.confirmado_en.desc())
-                .limit(lim)
             ).all()
-            return {"items": [_serializar_pedido(cx, p) for p in filas], "next_cursor": None}
+            items = [_serializar_pedido(cx, p) for p in filas]
+            ambito = f"pedidos:{actor.cuenta.usuario_id}:{rol}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.get("/pedidos/{id}")
     def obtener_pedido(
@@ -500,9 +521,9 @@ def crear_router_pedidos(
     def listar_conversaciones(
         rol: Annotated[str, Query(pattern="^(cliente|maker)$")],
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             filas = cx.execute(
                 select(conversaciones)
@@ -516,7 +537,6 @@ def crear_router_pedidos(
                     participantes_conversacion.c.activo.is_(True),
                 )
                 .order_by(conversaciones.c.creado_en.desc())
-                .limit(lim)
             ).all()
             items: list[dict[str, Any]] = []
             for conv in filas:
@@ -543,7 +563,8 @@ def crear_router_pedidos(
                         "acciones_permitidas": [],
                     }
                 )
-            return {"items": items, "next_cursor": None}
+            ambito = f"conversaciones:{actor.cuenta.usuario_id}:{rol}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.get("/pedidos/{id}/conversacion")
     def obtener_conversacion_pedido(
@@ -584,9 +605,9 @@ def crear_router_pedidos(
     def listar_mensajes(
         id: uuid.UUID,
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             part = cx.execute(
                 select(participantes_conversacion).where(
@@ -601,7 +622,6 @@ def crear_router_pedidos(
                 select(mensajes)
                 .where(mensajes.c.conversacion_id == id)
                 .order_by(mensajes.c.enviado_en.asc())
-                .limit(lim)
             ).all()
             items: list[dict[str, Any]] = []
             for m in filas:
@@ -625,7 +645,8 @@ def crear_router_pedidos(
                         "acciones_permitidas": [],
                     }
                 )
-            return {"items": items, "next_cursor": None}
+            ambito = f"mensajes:{actor.cuenta.usuario_id}:{id}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.post("/conversaciones/{id}/mensajes")
     def enviar_mensaje(

@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, func, insert, select, update
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.api.membresias_rutas import tiene_acceso_comercial
+from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import (
     _buscar_idempotente,
     _guardar_idempotente,
@@ -44,7 +45,7 @@ from altoque.adaptadores.persistencia.tablas import (
     ubicaciones,
 )
 from altoque.aplicacion.identidad import Actor, exigir_rol
-from altoque.aplicacion.paginacion import validar_limite
+from altoque.aplicacion.paginacion import CodificadorCursor, validar_limite
 from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
 from altoque.dominio.dinero import formatear_importe
@@ -307,6 +308,7 @@ def crear_router_solicitudes(
     motor: Engine,
     deps: DependenciasIdentidad,
     reloj: Reloj,
+    codificador: CodificadorCursor,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -643,9 +645,10 @@ def crear_router_solicitudes(
         lon: Annotated[float | None, Query(ge=-180, le=180)] = None,
         radio_metros: Annotated[int, Query(ge=100, le=50000)] = RADIO_INICIAL_METROS,
         material_id: Annotated[uuid.UUID | None, Query()] = None,
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
+        validar_limite(limit)
         ahora = reloj.ahora()
         with motor.connect() as cx:
             if lat is not None and lon is not None and not esta_en_caba(cx, lat, lon):
@@ -730,10 +733,14 @@ def crear_router_solicitudes(
                     item["distancia_metros"] = round(dist, 0)
                 resultados.append((dist, str(f.id), item))
             resultados.sort(key=lambda x: (x[0], x[1]))
-            return {
-                "items": [r[2] for r in resultados[:lim]],
-                "next_cursor": None,
-            }
+            ambito = f"makers:{lat}:{lon}:{radio_metros}:{material_id}"
+            return paginar_lista(
+                codificador,
+                [r[2] for r in resultados],
+                limit=limit,
+                cursor=cursor,
+                ambito=ambito,
+            )
 
     @router.post("/solicitudes/{id}/rondas")
     def nueva_ronda(
@@ -813,10 +820,11 @@ def crear_router_solicitudes(
     def listar_invitaciones(
         actor: Annotated[Actor, Depends(deps.actor)],
         estado: Annotated[str | None, Query()] = None,
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         exigir_rol(actor, Rol.MAKER)
-        lim = validar_limite(limit)
+        validar_limite(limit)
         with motor.connect() as cx:
             mk = cx.execute(
                 select(makers).where(makers.c.usuario_id == actor.cuenta.usuario_id)
@@ -826,20 +834,19 @@ def crear_router_solicitudes(
             q = select(invitaciones_maker).where(invitaciones_maker.c.maker_id == mk.id)
             if estado:
                 q = q.where(invitaciones_maker.c.estado == estado)
-            filas = cx.execute(q.order_by(invitaciones_maker.c.creado_en.desc()).limit(lim)).all()
-            return {
-                "items": [
-                    {
-                        "id": str(f.id),
-                        "solicitud_id": str(f.solicitud_id),
-                        "ronda_id": str(f.ronda_id),
-                        "estado": f.estado,
-                        "distancia_metros": float(f.distancia_metros or 0),
-                    }
-                    for f in filas
-                ],
-                "next_cursor": None,
-            }
+            filas = cx.execute(q.order_by(invitaciones_maker.c.creado_en.desc())).all()
+            items = [
+                {
+                    "id": str(f.id),
+                    "solicitud_id": str(f.solicitud_id),
+                    "ronda_id": str(f.ronda_id),
+                    "estado": f.estado,
+                    "distancia_metros": float(f.distancia_metros or 0),
+                }
+                for f in filas
+            ]
+            ambito = f"inv:{actor.cuenta.usuario_id}:{estado or '*'}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.get("/invitaciones/{id}")
     def get_invitacion(
@@ -905,7 +912,10 @@ def crear_router_solicitudes(
 
     @router.get("/solicitudes/{id}/ofertas")
     def listar_ofertas_solicitud(
-        id: uuid.UUID, actor: Annotated[Actor, Depends(deps.actor)]
+        id: uuid.UUID,
+        actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
+        limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         with motor.connect() as cx:
             sol = cx.execute(select(solicitudes).where(solicitudes.c.id == id)).first()
@@ -922,7 +932,8 @@ def crear_router_solicitudes(
                 ).first()
                 if ver is not None:
                     items.append(_serializar_oferta(cx, of, ver))
-            return {"items": items, "next_cursor": None}
+            ambito = f"ofertas:{actor.cuenta.usuario_id}:{id}"
+            return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
     @router.post("/solicitudes/{id}/ofertas")
     def crear_oferta(

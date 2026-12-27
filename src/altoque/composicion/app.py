@@ -32,6 +32,7 @@ from altoque.adaptadores.persistencia.cuentas import RepositorioCuentasSql
 from altoque.adaptadores.registro import configurar_registro
 from altoque.adaptadores.reloj import RelojAjustable, RelojSistema
 from altoque.aplicacion.identidad import Credencial, ResolverSesion, SesionResuelta
+from altoque.aplicacion.paginacion import CodificadorCursor
 from altoque.composicion.config import Configuracion, Entorno, cargar_configuracion
 from altoque.dominio import errores as e
 
@@ -67,6 +68,7 @@ def crear_app(
         resolver = _ResolverNoConfigurado()
 
     cuentas = RepositorioCuentasSql(motor)
+    codificador = CodificadorCursor(config.cursor_secret.get_secret_value().encode("utf-8"))
     almacenamiento = AlmacenamientoLocal(
         Path(config.storage_dir),
         config.cursor_secret.get_secret_value().encode("utf-8"),
@@ -106,10 +108,18 @@ def crear_app(
     app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
     app.include_router(crear_router_membresias(motor=motor, deps=deps, reloj=reloj, config=config))
-    app.include_router(crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj))
-    app.include_router(crear_router_catalogo(motor=motor, deps=deps, reloj=reloj))
-    app.include_router(crear_router_pedidos(motor=motor, deps=deps, reloj=reloj))
-    app.include_router(crear_router_operacion(motor=motor, deps=deps, reloj=reloj))
+    app.include_router(
+        crear_router_solicitudes(motor=motor, deps=deps, reloj=reloj, codificador=codificador)
+    )
+    app.include_router(
+        crear_router_catalogo(motor=motor, deps=deps, reloj=reloj, codificador=codificador)
+    )
+    app.include_router(
+        crear_router_pedidos(motor=motor, deps=deps, reloj=reloj, codificador=codificador)
+    )
+    app.include_router(
+        crear_router_operacion(motor=motor, deps=deps, reloj=reloj, codificador=codificador)
+    )
     app.include_router(
         crear_router_archivos(motor=motor, deps=deps, reloj=reloj, almacenamiento=almacenamiento)
     )

@@ -173,9 +173,7 @@ def test_avisos_worker_reputacion_admin_reportes_eventos_y_cp027(motor, url_prue
                 {"u": uids[aid], "t": ahora},
             )
             cx.execute(
-                update(usuarios)
-                .where(usuarios.c.id == uids[aid])
-                .values(capacidades_admin=caps)
+                update(usuarios).where(usuarios.c.id == uids[aid]).values(capacidades_admin=caps)
             )
 
     mk = c.post(

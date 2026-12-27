@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
+from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
@@ -38,9 +39,10 @@ from altoque.adaptadores.persistencia.tablas import (
     valoraciones,
 )
 from altoque.aplicacion.identidad import Actor, exigir_admin
-from altoque.aplicacion.paginacion import validar_limite
+from altoque.aplicacion.paginacion import CodificadorCursor
 from altoque.aplicacion.puertos import Reloj
 from altoque.dominio import errores as e
+from altoque.dominio.acciones import ACCIONES_POR_CAPACIDAD_ADMIN, CONSULTAR_REPORTES
 from altoque.dominio.dinero import redondear_importe
 from altoque.worker.manejadores import POLITICA_AVISOS
 
@@ -126,7 +128,29 @@ def _serializar_valoracion(cx: Connection, v: Any) -> dict[str, Any]:
     }
 
 
-def _serializar_caso(c: Any) -> dict[str, Any]:
+def _acciones_caso(actor: Actor | None) -> list[str]:
+    if actor is None:
+        return []
+    acciones: list[str] = []
+    for cap in actor.cuenta.capacidades_admin:
+        for acc in ACCIONES_POR_CAPACIDAD_ADMIN.get(cap, ()):
+            if (
+                acc
+                in {
+                    "cancelar_pedido_por_inasistencia",
+                    "aprobar_reapertura",
+                    "rechazar_reapertura",
+                    "autorizar_devolucion",
+                    "bloquear_usuario",
+                    "desbloquear_usuario",
+                }
+                and acc not in acciones
+            ):
+                acciones.append(acc)
+    return acciones
+
+
+def _serializar_caso(c: Any, actor: Actor | None = None) -> dict[str, Any]:
     return {
         "id": str(c.id),
         "recurso_id": str(c.revision_id or c.pedido_id or c.pago_id or c.solicitud_id or c.id),
@@ -141,7 +165,7 @@ def _serializar_caso(c: Any) -> dict[str, Any]:
         "resolucion": c.resolucion,
         "version": int(c.version),
         "creado_en": c.creado_en.isoformat(),
-        "acciones_permitidas": [],
+        "acciones_permitidas": _acciones_caso(actor) if c.estado == "abierto" else [],
     }
 
 
@@ -150,6 +174,7 @@ def crear_router_operacion(
     motor: Engine,
     deps: DependenciasIdentidad,
     reloj: Reloj,
+    codificador: CodificadorCursor,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -158,9 +183,9 @@ def crear_router_operacion(
     @router.get("/notificaciones")
     def listar_notificaciones(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             filas = cx.execute(
                 select(notificaciones)
@@ -169,9 +194,15 @@ def crear_router_operacion(
                     notificaciones.c.visible_en_app.is_(True),
                 )
                 .order_by(notificaciones.c.creado_en.desc())
-                .limit(lim)
             ).all()
-            return {"items": [_serializar_notificacion(n) for n in filas], "next_cursor": None}
+            items = [_serializar_notificacion(n) for n in filas]
+            return paginar_lista(
+                codificador,
+                items,
+                limit=limit,
+                cursor=cursor,
+                ambito=f"notificaciones:{actor.cuenta.usuario_id}",
+            )
 
     @router.patch("/notificaciones/{id}")
     def marcar_notificacion_leida(
@@ -389,9 +420,9 @@ def crear_router_operacion(
     @router.get("/makers/{id}/reputacion")
     def reputacion_maker(
         id: uuid.UUID,
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             mk = cx.execute(select(makers).where(makers.c.id == id)).first()
             if mk is None:
@@ -414,14 +445,15 @@ def crear_router_operacion(
                     valoraciones.c.estado == "publicado",
                 )
                 .order_by(valoraciones.c.creado_en.desc())
-                .limit(lim)
             ).all()
-            return {
-                "promedio": prom,
-                "cantidad": cant,
-                "items": [_serializar_valoracion(cx, v) for v in filas],
-                "next_cursor": None,
-            }
+            pagina = paginar_lista(
+                codificador,
+                [_serializar_valoracion(cx, v) for v in filas],
+                limit=limit,
+                cursor=cursor,
+                ambito=f"reputacion:{id}",
+            )
+            return {"promedio": prom, "cantidad": cant, **pagina}
 
     @router.post("/admin/valoraciones/{id}/moderacion")
     def moderar_valoracion(
@@ -463,15 +495,22 @@ def crear_router_operacion(
     @router.get("/admin/casos")
     def listar_casos(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
         exigir_admin(actor, reloj, "soporte")
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             filas = cx.execute(
-                select(casos_soporte).order_by(casos_soporte.c.creado_en.desc()).limit(lim)
+                select(casos_soporte).order_by(casos_soporte.c.creado_en.desc())
             ).all()
-            return {"items": [_serializar_caso(c) for c in filas], "next_cursor": None}
+            items = [_serializar_caso(c, actor) for c in filas]
+            return paginar_lista(
+                codificador,
+                items,
+                limit=limit,
+                cursor=cursor,
+                ambito=f"admin_casos:{actor.cuenta.usuario_id}",
+            )
 
     @router.post("/admin/casos")
     def crear_caso(
@@ -520,7 +559,7 @@ def crear_router_operacion(
                 motivo=datos.descripcion,
             )
             c_act = cx.execute(select(casos_soporte).where(casos_soporte.c.id == caso_id)).first()
-            resp = _serializar_caso(c_act)
+            resp = _serializar_caso(c_act, actor)
             _guardar_idempotente(
                 cx, actor.cuenta.usuario_id, "crear_caso", clave, huella, 201, resp, reloj
             )
@@ -805,7 +844,7 @@ def crear_router_operacion(
                 {"nombre": "casos_soporte", "valor": cant_casos},
                 {"nombre": "makers_habilitados", "valor": cant_makers},
             ],
-            "acciones_permitidas": [],
+            "acciones_permitidas": [CONSULTAR_REPORTES],
         }
 
     # --- F24: Polling incremental de eventos ---
@@ -813,9 +852,9 @@ def crear_router_operacion(
     @router.get("/eventos")
     def listar_eventos(
         actor: Annotated[Actor, Depends(deps.actor)],
+        cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> dict[str, Any]:
-        lim = validar_limite(limit)
         with motor.connect() as cx:
             notif_ev_ids = select(notificaciones.c.evento_salida_id).where(
                 notificaciones.c.destinatario_id == actor.cuenta.usuario_id
@@ -829,21 +868,24 @@ def crear_router_operacion(
                     )
                 )
                 .order_by(eventos_salida.c.ocurrido_en.desc())
-                .limit(lim)
             ).all()
-            return {
-                "items": [
-                    {
-                        "id": str(ev.id),
-                        "tipo": ev.tipo,
-                        "version": int(ev.version_contrato),
-                        "recurso_id": str(ev.entidad_id),
-                        "creado_en": ev.ocurrido_en.isoformat(),
-                        "acciones_permitidas": [],
-                    }
-                    for ev in filas
-                ],
-                "next_cursor": None,
-            }
+            items = [
+                {
+                    "id": str(ev.id),
+                    "tipo": ev.tipo,
+                    "version": int(ev.version_contrato),
+                    "recurso_id": str(ev.entidad_id),
+                    "creado_en": ev.ocurrido_en.isoformat(),
+                    "acciones_permitidas": [],
+                }
+                for ev in filas
+            ]
+            return paginar_lista(
+                codificador,
+                items,
+                limit=limit,
+                cursor=cursor,
+                ambito=f"eventos:{actor.cuenta.usuario_id}",
+            )
 
     return router

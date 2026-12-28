@@ -19,6 +19,9 @@ from altoque.adaptadores.persistencia.tablas import (
     revisiones_resultado,
     usuarios,
 )
+from altoque.adaptadores.reloj import RelojSistema
+from altoque.aplicacion.puertos import PuertoAlmacenamiento
+from altoque.worker.mantenimiento import limpiar_archivos_huerfanos
 
 # Política de avisos según docs/specs/f14-notificaciones.md
 POLITICA_AVISOS: dict[str, dict[str, tuple[bool, bool]]] = {
@@ -161,7 +164,10 @@ def _registrar_aviso(
     )
 
 
-def construir_manejadores(correo: CorreoLocal | None = None) -> dict[str, Manejador]:
+def construir_manejadores(
+    correo: CorreoLocal | None = None,
+    almacenamiento: PuertoAlmacenamiento | None = None,
+) -> dict[str, Manejador]:
     cliente_correo = correo or CorreoLocal()
 
     def _usuario_maker(cx: Connection, maker_id_str: str | None) -> uuid.UUID | None:
@@ -334,7 +340,7 @@ def construir_manejadores(correo: CorreoLocal | None = None) -> dict[str, Maneja
 
         return _manejar
 
-    return {
+    manejadores: dict[str, Manejador] = {
         "pedido.confirmado": manejar_pedido_confirmado,
         "pedido.cancelado": manejar_pedido_cancelado,
         "pedido.completado": manejar_pedido_completado,
@@ -343,3 +349,10 @@ def construir_manejadores(correo: CorreoLocal | None = None) -> dict[str, Maneja
         "revision.recordatorio_24h": _crear_recordatorio(24),
         "revision.recordatorio_48h": _crear_recordatorio(48),
     }
+    if almacenamiento is not None:
+
+        def manejar_limpiar_huerfanos(cx: Connection, _payload: Mapping[str, Any]) -> None:
+            limpiar_archivos_huerfanos(cx, almacenamiento, RelojSistema())
+
+        manejadores["archivos.limpiar_huerfanos"] = manejar_limpiar_huerfanos
+    return manejadores

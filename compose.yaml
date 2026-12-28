@@ -1,4 +1,4 @@
-# Base local de desarrollo y pruebas. Credenciales sintéticas, solo en 127.0.0.1.
+# Servicios locales de desarrollo y pruebas. Credenciales sintéticas, solo en 127.0.0.1.
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -16,5 +16,31 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: altoque-minio
+      MINIO_ROOT_PASSWORD: altoque-minio-local
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://127.0.0.1:3000,http://localhost:3000"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_datos:/data
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8025/api/v1/info >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   datos:
+  minio_datos:

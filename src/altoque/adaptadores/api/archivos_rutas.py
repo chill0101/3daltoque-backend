@@ -18,7 +18,7 @@ from altoque.adaptadores.persistencia.idempotencia import (
 )
 from altoque.adaptadores.persistencia.tablas import analisis_archivos, archivos
 from altoque.aplicacion.identidad import Actor
-from altoque.aplicacion.puertos import Reloj
+from altoque.aplicacion.puertos import PuertoAlmacenamiento, Reloj
 from altoque.dominio import errores as e
 from altoque.dominio.archivos import (
     DIAS_LIMPIEZA_HUERFANO,
@@ -61,7 +61,7 @@ def crear_router_archivos(
     motor: Engine,
     deps: DependenciasIdentidad,
     reloj: Reloj,
-    almacenamiento: AlmacenamientoLocal,
+    almacenamiento: PuertoAlmacenamiento,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -106,7 +106,7 @@ def crear_router_archivos(
                     mime_detectado=None,
                     tamano_bytes=datos.tamano_bytes,
                     checksum=None,
-                    proveedor_almacenamiento="local",
+                    proveedor_almacenamiento=almacenamiento.proveedor,
                     storage_key=storage_key,
                     version_objeto="v1",
                     estado="pendiente_carga",

@@ -1,7 +1,6 @@
 """Rutas de habilitación maker (F03), membresías, abono y simulador PD-15 (F11)."""
 
-import hashlib
-import hmac
+import json
 import uuid
 from datetime import timedelta
 from decimal import Decimal
@@ -14,6 +13,7 @@ from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
+from altoque.adaptadores.pagos.mercadopago import AdaptadorPagosLocal
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
 from altoque.adaptadores.persistencia.geografia import esta_en_caba
@@ -40,7 +40,7 @@ from altoque.adaptadores.persistencia.tablas import (
 )
 from altoque.aplicacion.identidad import Actor, exigir_admin, exigir_rol
 from altoque.aplicacion.paginacion import CodificadorCursor
-from altoque.aplicacion.puertos import Reloj
+from altoque.aplicacion.puertos import ProveedorPagos, Reloj
 from altoque.composicion.config import Cobros, Configuracion, Entorno
 from altoque.dominio import errores as e
 from altoque.dominio.dinero import formatear_importe
@@ -266,13 +266,6 @@ def _modo_cobro(config: Configuracion) -> str:
     return "simulado" if config.entorno in {Entorno.LOCAL, Entorno.PRUEBA} else "sandbox"
 
 
-def _verificar_firma_webhook(cuerpo: bytes, firma: str | None, secreto: bytes) -> bool:
-    if not firma:
-        return False
-    esperada = hmac.new(secreto, cuerpo, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(esperada, firma.strip())
-
-
 def crear_router_membresias(
     *,
     motor: Engine,
@@ -280,9 +273,11 @@ def crear_router_membresias(
     reloj: Reloj,
     config: Configuracion,
     codificador: CodificadorCursor,
+    proveedor_pagos: ProveedorPagos | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     webhook_secret = config.cursor_secret.get_secret_value().encode("utf-8")
+    pagos_srv: ProveedorPagos = proveedor_pagos or AdaptadorPagosLocal(webhook_secret)
 
     @router.post("/makers/me/habilitacion")
     def habilitar_maker(
@@ -642,7 +637,14 @@ def crear_router_membresias(
                         actualizado_en=ahora,
                     )
                 )
-            ref_checkout = f"chk-{uuid.uuid4().hex[:16]}"
+            prep = pagos_srv.crear_checkout(
+                compra_id=str(compra.id),
+                titulo="Membresía Maker 3DAltoque",
+                importe=Decimal(str(compra.importe)),
+                moneda=str(compra.moneda),
+                canal=datos.canal,
+            )
+            ref_checkout = prep.referencia_checkout
             cx.execute(
                 insert(intentos_pago).values(
                     id=uuid.uuid4(),
@@ -669,7 +671,7 @@ def crear_router_membresias(
                 "moneda": compra.moneda,
                 "modo": compra.modo,
                 "referencia_checkout": ref_checkout,
-                "checkout_url": f"https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id={ref_checkout}",
+                "checkout_url": prep.checkout_url,
             }
             _guardar_idempotente(
                 cx, actor.cuenta.usuario_id, "checkout", clave, huella, 200, resp, reloj
@@ -701,9 +703,18 @@ def crear_router_membresias(
     async def webhook_mercadopago(
         request: Request,
         x_signature: Annotated[str | None, Header(alias="X-Signature")] = None,
+        x_request_id: Annotated[str | None, Header(alias="X-Request-Id")] = None,
     ) -> dict[str, Any]:
         raw = await request.body()
-        if not _verificar_firma_webhook(raw, x_signature, webhook_secret):
+        data_id: str | None = None
+        try:
+            crudo_json = json.loads(raw)
+            if isinstance(crudo_json, dict) and isinstance(crudo_json.get("data"), dict):
+                raw_id = crudo_json["data"].get("id")
+                data_id = str(raw_id) if raw_id is not None else None
+        except ValueError:
+            pass
+        if not pagos_srv.verificar_firma_webhook(raw, x_signature, x_request_id, data_id):
             raise e.ErrorAplicacion(e.ACTION_FORBIDDEN, "Firma de notificación inválida.")
         payload = WebhookInput.model_validate_json(raw)
         evento_id = str(payload.id or uuid.uuid4())
@@ -741,16 +752,54 @@ def crear_router_membresias(
                     error_procesamiento=None,
                 )
             )
-            # Si recurso_id coincide con una compra UUID en entorno local/prueba, conciliar.
-            try:
-                compra_uuid = uuid.UUID(recurso_id)
-            except ValueError:
-                return {"recibido": True, "duplicado": False}
-            compra = cx.execute(
-                select(compras_membresia)
-                .where(compras_membresia.c.id == compra_uuid)
-                .with_for_update()
-            ).first()
+            if config.cobros is Cobros.REALES:
+                verificado = pagos_srv.consultar_pago(recurso_id)
+                if not verificado.aprobado or not verificado.referencia_negocio:
+                    cx.execute(
+                        update(eventos_proveedor)
+                        .where(eventos_proveedor.c.id == ev_uuid)
+                        .values(
+                            estado_procesamiento="ignorado",
+                            procesado_en=ahora,
+                            error_procesamiento=f"estado={verificado.estado}",
+                        )
+                    )
+                    return {"recibido": True, "duplicado": False}
+                try:
+                    compra_uuid = uuid.UUID(verificado.referencia_negocio)
+                except ValueError:
+                    return {"recibido": True, "duplicado": False}
+                compra = cx.execute(
+                    select(compras_membresia)
+                    .where(compras_membresia.c.id == compra_uuid)
+                    .with_for_update()
+                ).first()
+                if compra is None:
+                    return {"recibido": True, "duplicado": False}
+                if (
+                    verificado.importe is not None
+                    and verificado.importe != Decimal(str(compra.importe))
+                ) or (verificado.moneda is not None and verificado.moneda != compra.moneda):
+                    cx.execute(
+                        update(eventos_proveedor)
+                        .where(eventos_proveedor.c.id == ev_uuid)
+                        .values(
+                            estado_procesamiento="error",
+                            procesado_en=ahora,
+                            error_procesamiento="Discrepancia de importe o moneda.",
+                        )
+                    )
+                    return {"recibido": True, "duplicado": False}
+            else:
+                try:
+                    compra_uuid = uuid.UUID(recurso_id)
+                except ValueError:
+                    return {"recibido": True, "duplicado": False}
+                compra = cx.execute(
+                    select(compras_membresia)
+                    .where(compras_membresia.c.id == compra_uuid)
+                    .with_for_update()
+                ).first()
             if compra is not None:
                 _conceder_periodo_por_compra(
                     cx, compra=compra, reloj=reloj, correlacion_id=request.state.request_id
@@ -848,6 +897,14 @@ def crear_router_membresias(
                     e.ACTION_FORBIDDEN,
                     "La devolución requiere un caso autorizado vinculado al mismo pago.",
                 )
+            if config.cobros is Cobros.REALES:
+                intento = cx.execute(
+                    select(intentos_pago.c.referencia_checkout)
+                    .where(intentos_pago.c.pago_id == pago.id)
+                    .order_by(intentos_pago.c.creado_en.desc())
+                ).first()
+                if intento is not None and intento.referencia_checkout:
+                    pagos_srv.devolver_pago(str(intento.referencia_checkout))
             reemb_id = uuid.uuid4()
             cx.execute(
                 insert(reembolsos).values(

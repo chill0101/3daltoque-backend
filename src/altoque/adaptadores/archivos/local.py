@@ -16,6 +16,13 @@ class AlmacenamientoLocal:
         self._secreto = secreto
         self._url_base = url_base.rstrip("/")
 
+    @property
+    def proveedor(self) -> str:
+        return "local"
+
+    def disponible(self) -> bool:
+        return self._dir.exists()
+
     def _ruta_objeto(self, storage_key: str) -> Path:
         # Solo aceptamos keys opacas sin separadores ni traversal.
         nombre = storage_key.replace("/", "_").replace("\\", "_").replace("..", "_")

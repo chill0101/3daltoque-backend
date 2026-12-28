@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, model_validator
@@ -62,9 +63,25 @@ class Configuracion(BaseSettings):
     worker_espera_segundos: int = Field(default=30, ge=1)
     # Lista separada por coma de correos o usuario_id autorizados en simulador (CP-027).
     cuentas_simulador: str = ""
-    # Almacenamiento privado local (adaptador reemplazable por S3/R2 en PD-11).
+    # Almacenamiento privado (local o S3 compatible: MinIO / R2 / AWS S3).
+    storage_backend: Literal["local", "s3"] = "local"
     storage_dir: str = ".storage-local"
     public_api_url: str = "http://127.0.0.1:8000"
+    s3_endpoint: str | None = None
+    s3_public_endpoint: str | None = None
+    s3_bucket: str = "altoque-privado"
+    s3_region: str = "us-east-1"
+    s3_access_key: SecretStr | None = None
+    s3_secret_key: SecretStr | None = None
+    # Mercado Pago Checkout Pro (INT-01).
+    mp_access_token: SecretStr | None = None
+    mp_webhook_secret: SecretStr | None = None
+    mp_notification_url: str | None = None
+    mp_back_url: str | None = None
+    # SMTP opcional para avisos (ej. Mailpit local en 127.0.0.1:1025).
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_from: str = "avisos@3daltoque.local"
 
     @property
     def origenes(self) -> frozenset[str]:
@@ -89,6 +106,20 @@ class Configuracion(BaseSettings):
         # DC-39: el simulador solo se habilita en entornos de demostración.
         if self.cobros is Cobros.SIMULADOS and self.entorno is not Entorno.DEMO:
             raise ValueError("ALTOQUE_COBROS=simulados requiere ALTOQUE_ENTORNO=demo")
+        return self
+
+    @model_validator(mode="after")
+    def _storage_s3_completo(self) -> "Configuracion":
+        if self.storage_backend == "s3":
+            faltantes = []
+            if not self.s3_endpoint:
+                faltantes.append("ALTOQUE_S3_ENDPOINT")
+            if self.s3_access_key is None or not self.s3_access_key.get_secret_value():
+                faltantes.append("ALTOQUE_S3_ACCESS_KEY")
+            if self.s3_secret_key is None or not self.s3_secret_key.get_secret_value():
+                faltantes.append("ALTOQUE_S3_SECRET_KEY")
+            if faltantes:
+                raise ValueError("storage_backend=s3 requiere " + ", ".join(faltantes))
         return self
 
 

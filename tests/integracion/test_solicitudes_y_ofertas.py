@@ -232,6 +232,12 @@ def test_flujo_solicitud_matching_ofertas_contraoferta_y_aceptacion_atomica(
     assert sol.status_code == 201
     sol_id = sol.json()["id"]
 
+    sol_det = c.get(f"/api/v1/solicitudes/{sol_id}", headers={"Authorization": "Bearer t-cli"})
+    assert sol_det.status_code == 200
+    assert sol_det.json()["id"] == sol_id
+    assert sol_det.json()["archivo_id"] is not None
+    assert sol_det.json()["version"] == 1
+
     est = c.get(
         f"/api/v1/solicitudes/{sol_id}/estimacion", headers={"Authorization": "Bearer t-cli"}
     )

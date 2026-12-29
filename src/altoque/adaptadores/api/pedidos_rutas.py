@@ -379,7 +379,7 @@ def crear_router_pedidos(
             res: dict[str, Any] = {
                 "id": str(sol.id),
                 "cliente_id": str(sol.cliente_id),
-                "archivo_id": str(ver.archivo_id) if ver and ver.archivo_id else None,
+                "archivo_id": str(ver.archivo_stl_id) if ver and ver.archivo_stl_id else None,
                 "cantidad": int(ver.cantidad) if ver else 1,
                 "estado": sol.estado,
                 "version": int(sol.version_actual),

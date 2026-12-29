@@ -169,6 +169,25 @@ def _validar_fotos(
 
 
 def _serializar_producto(cx: Connection, prod: Any, ver: Any) -> dict[str, Any]:
+    mat_nombre = ""
+    if ver.material_id is not None:
+        mat_row = cx.execute(
+            select(materiales.c.nombre).where(materiales.c.id == ver.material_id)
+        ).scalar_one_or_none()
+        if mat_row:
+            mat_nombre = str(mat_row)
+    fotos = (
+        cx.execute(
+            select(producto_archivos.c.archivo_id)
+            .where(
+                producto_archivos.c.producto_id == prod.id,
+                producto_archivos.c.producto_version_numero == ver.numero,
+            )
+            .order_by(producto_archivos.c.orden)
+        )
+        .scalars()
+        .all()
+    )
     return {
         "id": str(prod.id),
         "maker_id": str(prod.maker_id),
@@ -176,6 +195,7 @@ def _serializar_producto(cx: Connection, prod: Any, ver: Any) -> dict[str, Any]:
         "estado": prod.estado,
         "titulo": ver.titulo,
         "descripcion": ver.descripcion,
+        "material": mat_nombre,
         "color": ver.color,
         "dimensiones_mm": [
             float(ver.dimension_x_mm),
@@ -188,6 +208,7 @@ def _serializar_producto(cx: Connection, prod: Any, ver: Any) -> dict[str, Any]:
         "cantidad_maxima": int(ver.cantidad_maxima) if ver.cantidad_maxima else None,
         "plazo": {"cantidad": int(ver.plazo_cantidad), "unidad": ver.plazo_unidad},
         "condiciones": ver.condiciones,
+        "archivo_ids": [str(f) for f in fotos],
         "acciones_permitidas": [],
     }
 

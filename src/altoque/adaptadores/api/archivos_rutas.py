@@ -21,11 +21,13 @@ from altoque.adaptadores.persistencia.tablas import (
     archivos,
     conversaciones,
     evidencias,
+    invitaciones_maker,
     makers,
     mensaje_archivos,
     mensajes,
     pedidos,
     revisiones_resultado,
+    solicitud_versiones,
 )
 from altoque.aplicacion.identidad import Actor
 from altoque.aplicacion.puertos import PuertoAlmacenamiento, Reloj
@@ -308,6 +310,23 @@ def crear_router_archivos(
                         ):
                             permitido = True
                             break
+                if not permitido and mk_id is not None:
+                    inv_stl = cx.execute(
+                        select(invitaciones_maker.c.id)
+                        .select_from(
+                            solicitud_versiones.join(
+                                invitaciones_maker,
+                                solicitud_versiones.c.solicitud_id
+                                == invitaciones_maker.c.solicitud_id,
+                            )
+                        )
+                        .where(
+                            solicitud_versiones.c.archivo_stl_id == archivo_id,
+                            invitaciones_maker.c.maker_id == mk_id,
+                        )
+                    ).first()
+                    if inv_stl is not None:
+                        permitido = True
                 if not permitido:
                     raise e.ErrorAplicacion(
                         e.RESOURCE_UNAVAILABLE, "El archivo no está disponible."

@@ -10,7 +10,11 @@ from sqlalchemy import insert, text
 
 from altoque.adaptadores.persistencia.tablas import (
     condiciones_versiones,
+    invitaciones_maker,
     materiales,
+    rondas_busqueda,
+    solicitud_versiones,
+    solicitudes,
     ubicaciones,
 )
 from altoque.aplicacion.identidad import Credencial, SesionExterna, SesionResuelta
@@ -105,7 +109,7 @@ def test_perfiles_maker_impresoras_y_archivos_e2e(motor, url_pruebas: str, tmp_p
     cliente = TestClient(app)
 
     uid_m1 = _setup_usuario(motor, cliente, "m1", "m1@prueba.test", cid)
-    _setup_usuario(motor, cliente, "c1", "c1@prueba.test", cid)
+    uid_c1 = _setup_usuario(motor, cliente, "c1", "c1@prueba.test", cid)
 
     ub_id = uuid.uuid4()
     with motor.begin() as cx:
@@ -219,3 +223,57 @@ def test_perfiles_maker_impresoras_y_archivos_e2e(motor, url_pruebas: str, tmp_p
     bajada = cliente.get(f"{get_parts.path}?{get_parts.query}")
     assert bajada.status_code == 200
     assert bajada.content == stl_bytes
+
+    # Maker invitado a una solicitud con este STL sí obtiene acceso
+    sol_id = uuid.uuid4()
+    ronda_id = uuid.uuid4()
+    with motor.begin() as cx:
+        cx.execute(
+            insert(solicitudes).values(
+                id=sol_id,
+                cliente_id=uid_c1,
+                version_actual=1,
+                estado="enviada",
+                creado_en=ahora,
+                tipo="cotizacion_stl",
+            )
+        )
+        cx.execute(
+            insert(solicitud_versiones).values(
+                solicitud_id=sol_id,
+                numero=1,
+                archivo_stl_id=uuid.UUID(archivo_id),
+                material_id=mat_id,
+                cantidad=1,
+                creado_en=ahora,
+            )
+        )
+        cx.execute(
+            insert(rondas_busqueda).values(
+                id=ronda_id,
+                solicitud_id=sol_id,
+                solicitud_version_numero=1,
+                numero=1,
+                radio_metros=3000,
+                limite_makers=5,
+                criterios_orden=[],
+                estado="activa",
+                creado_en=ahora,
+            )
+        )
+        cx.execute(
+            insert(invitaciones_maker).values(
+                id=uuid.uuid4(),
+                ronda_id=ronda_id,
+                solicitud_id=sol_id,
+                maker_id=uuid.UUID(maker_id),
+                estado="pendiente",
+                creado_en=ahora,
+            )
+        )
+    acc_inv = cliente.get(
+        f"/api/v1/archivos/{archivo_id}/acceso",
+        headers={"Authorization": "Bearer tok-m1"},
+    )
+    assert acc_inv.status_code == 200
+    assert "url" in acc_inv.json()

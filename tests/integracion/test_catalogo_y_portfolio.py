@@ -301,6 +301,12 @@ def test_catalogo_orden_rutas_borrador_90d_y_pedido_directo_idempotente(
     assert r_pub_accion.status_code == 200
     assert r_pub_accion.json()["estado"] == "publicado"
 
+    # Detalle público expone material y archivo_ids asociados
+    r_det_pub = c.get(f"/api/v1/productos/{prod_id}")
+    assert r_det_pub.status_code == 200
+    assert r_det_pub.json()["material"] == "PLA"
+    assert r_det_pub.json()["archivo_ids"] == fotos_ids[:2]
+
     # Autocompra prohibida (403)
     r_self = c.post(
         f"/api/v1/productos/{prod_id}/pedidos",

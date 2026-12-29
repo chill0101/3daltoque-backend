@@ -276,6 +276,10 @@ def test_ciclo_completo_chat_revision_entrega_y_membresia_vencida(motor, url_pru
     assert r_prod.status_code == 200
     assert r_prod.json()["estado"] == "en_produccion"
 
+    det_hist = c.get(f"/api/v1/pedidos/{ped_id}", headers={"Authorization": "Bearer t-m1"}).json()
+    assert len(det_hist["historial"]) >= 1
+    assert det_hist["historial"][-1]["estado_nuevo"] == "en_produccion"
+
     # Chat activo: envío e idempotencia
     r_msg = c.post(
         f"/api/v1/conversaciones/{conv_id}/mensajes",

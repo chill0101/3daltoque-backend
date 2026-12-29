@@ -299,6 +299,14 @@ def test_flujo_solicitud_matching_ofertas_contraoferta_y_aceptacion_atomica(
         headers={"Authorization": "Bearer t-cli", "Idempotency-Key": "pr-1"},
     )
     assert prop.status_code == 201
+    inv_mk1 = c.get(
+        "/api/v1/makers/me/invitaciones", headers={"Authorization": "Bearer t-m1"}
+    ).json()["items"]
+    inv_con_of = next(x for x in inv_mk1 if x.get("oferta", {}).get("id") == of1.json()["id"])
+    assert inv_con_of["oferta"]["version"] == 1
+    assert len(inv_con_of["propuestas_cambio"]) == 1
+    assert inv_con_of["propuestas_cambio"][0]["id"] == prop.json()["id"]
+    assert inv_con_of["propuestas_cambio"][0]["estado"] == "pendiente"
     res_prop = c.post(
         f"/api/v1/propuestas-cambio/{prop.json()['id']}/resolucion",
         json={"version_esperada": 1, "decision": "aceptar"},

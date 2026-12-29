@@ -242,6 +242,21 @@ def _serializar_pedido(
             if pe_etiqueta:
                 ent_dict["punto_encuentro_etiqueta"] = str(pe_etiqueta)
             res["entrega_actual"] = ent_dict
+        hist_rows = cx.execute(
+            select(historial_pedidos)
+            .where(historial_pedidos.c.pedido_id == p.id)
+            .order_by(historial_pedidos.c.ocurrido_en.asc())
+        ).all()
+        res["historial"] = [
+            {
+                "id": str(h.id),
+                "estado_anterior": h.estado_anterior,
+                "estado_nuevo": h.estado_nuevo,
+                "motivo": h.motivo,
+                "ocurrido_en": h.ocurrido_en.isoformat(),
+            }
+            for h in hist_rows
+        ]
     return res
 
 

@@ -902,6 +902,42 @@ def crear_router_solicitudes(
                         item_inv["color"] = sv_row.color
                 if mat_nombre:
                     item_inv["material"] = str(mat_nombre)
+                of_row = cx.execute(
+                    select(ofertas).where(
+                        ofertas.c.solicitud_id == f.solicitud_id,
+                        ofertas.c.maker_id == mk.id,
+                    )
+                ).first()
+                if of_row is not None:
+                    of_ver = cx.execute(
+                        select(oferta_versiones).where(
+                            oferta_versiones.c.oferta_id == of_row.id,
+                            oferta_versiones.c.numero == of_row.version_actual,
+                        )
+                    ).first()
+                    if of_ver is not None:
+                        item_inv["oferta"] = _serializar_oferta(cx, of_row, of_ver)
+                    props = cx.execute(
+                        select(propuestas_cambio_oferta)
+                        .where(propuestas_cambio_oferta.c.oferta_id == of_row.id)
+                        .order_by(propuestas_cambio_oferta.c.creada_en.desc())
+                    ).all()
+                    item_inv["propuestas_cambio"] = [
+                        {
+                            "id": str(pr.id),
+                            "version_origen": int(pr.version_origen),
+                            "precio_total_propuesto": formatear_importe(
+                                Decimal(str(pr.precio_total_propuesto))
+                            ),
+                            "moneda": str(pr.moneda),
+                            "plazo_cantidad": int(pr.plazo_cantidad),
+                            "plazo_unidad": str(pr.plazo_unidad),
+                            "observacion": str(pr.observacion),
+                            "estado": str(pr.estado),
+                            "creada_en": pr.creada_en.isoformat(),
+                        }
+                        for pr in props
+                    ]
                 items.append(item_inv)
             ambito = f"inv:{actor.cuenta.usuario_id}:{estado or '*'}"
             return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)

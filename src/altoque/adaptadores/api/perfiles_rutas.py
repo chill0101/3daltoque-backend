@@ -10,6 +10,7 @@ from sqlalchemy import Engine, delete, insert, select, update
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
+from altoque.adaptadores.persistencia.geografia import crear_ubicacion_caba
 from altoque.adaptadores.persistencia.idempotencia import (
     conflicto_idempotencia,
     huella_contenido,
@@ -34,6 +35,14 @@ from altoque.dominio.geografia import LADO_CELDA_METROS, calcular_zona_mapa
 from altoque.dominio.identidad import Rol
 
 
+class UbicacionInlineInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    zona_publica: str = Field(min_length=1, max_length=120)
+    latitud: float = Field(ge=-90, le=90)
+    longitud: float = Field(ge=-180, le=180)
+
+
 class PatchClienteInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -41,6 +50,7 @@ class PatchClienteInput(BaseModel):
     nombre: str | None = Field(default=None, min_length=1)
     contacto: str | None = Field(default=None, min_length=1)
     ubicacion_id: uuid.UUID | None = None
+    ubicacion: UbicacionInlineInput | None = None
 
 
 class AltaMakerInput(BaseModel):
@@ -56,6 +66,7 @@ class PatchMakerInput(BaseModel):
     nombre_publico: str | None = Field(default=None, min_length=1, max_length=120)
     descripcion: str | None = Field(default=None, min_length=1, max_length=2000)
     ubicacion_id: uuid.UUID | None = None
+    ubicacion: UbicacionInlineInput | None = None
     disponible: bool | None = None
 
 
@@ -192,6 +203,15 @@ def _serializar_maker(cx: Any, fila: Any, es_titular: bool) -> dict[str, Any]:
         salida["zona_publica"] = zona_txt
     if zona_mapa:
         salida["zona_mapa"] = zona_mapa
+    if es_titular:
+        if fila.ubicacion_id is not None:
+            salida["ubicacion_id"] = str(fila.ubicacion_id)
+        imps = cx.execute(
+            select(impresoras)
+            .where(impresoras.c.maker_id == fila.id)
+            .order_by(impresoras.c.creado_en.asc())
+        ).all()
+        salida["impresoras"] = [_serializar_impresora(cx, imp) for imp in imps]
     return salida
 
 
@@ -201,6 +221,7 @@ def _serializar_impresora(cx: Any, fila: Any) -> dict[str, Any]:
     ).all()
     return {
         "id": str(fila.id),
+        "version": int(fila.version),
         "nombre": fila.nombre,
         "tecnologia": fila.tecnologia,
         "dimensiones_mm": [
@@ -258,6 +279,10 @@ def crear_router_perfiles(
             }
             if u.nombre:
                 salida["nombre"] = u.nombre
+            if u.telefono:
+                salida["telefono"] = u.telefono
+            if c.ubicacion_id is not None:
+                salida["ubicacion_id"] = str(c.ubicacion_id)
             if zona_txt:
                 salida["zona_publica"] = zona_txt
             return salida
@@ -289,10 +314,11 @@ def crear_router_perfiles(
                 raise e.ErrorAplicacion(
                     e.VERSION_CONFLICT, "El perfil cambió. Actualizá e intentá de nuevo."
                 )
-            if datos.ubicacion_id is not None:
+            nueva_ub_id = datos.ubicacion_id
+            if nueva_ub_id is not None:
                 ub = cx.execute(
                     select(ubicaciones).where(
-                        ubicaciones.c.id == datos.ubicacion_id,
+                        ubicaciones.c.id == nueva_ub_id,
                         ubicaciones.c.propietario_id == actor.cuenta.usuario_id,
                     )
                 ).first()
@@ -300,6 +326,15 @@ def crear_router_perfiles(
                     raise e.ErrorAplicacion(
                         e.RESOURCE_UNAVAILABLE, "La ubicación no está disponible."
                     )
+            elif datos.ubicacion is not None:
+                nueva_ub_id = crear_ubicacion_caba(
+                    cx,
+                    propietario_id=actor.cuenta.usuario_id,
+                    zona_publica=datos.ubicacion.zona_publica,
+                    latitud=datos.ubicacion.latitud,
+                    longitud=datos.ubicacion.longitud,
+                    reloj=reloj,
+                )
             cambios_u: dict[str, Any] = {"actualizado_en": reloj.ahora()}
             if datos.nombre is not None:
                 cambios_u["nombre"] = datos.nombre
@@ -309,8 +344,8 @@ def crear_router_perfiles(
                 update(usuarios).where(usuarios.c.id == actor.cuenta.usuario_id).values(**cambios_u)
             )
             cambios_c: dict[str, Any] = {"version": c.version + 1}
-            if datos.ubicacion_id is not None:
-                cambios_c["ubicacion_id"] = datos.ubicacion_id
+            if nueva_ub_id is not None:
+                cambios_c["ubicacion_id"] = nueva_ub_id
                 cambios_c["perfil_completo"] = True
             cx.execute(
                 update(clientes)
@@ -326,8 +361,11 @@ def crear_router_perfiles(
             }
             if u.nombre:
                 resp["nombre"] = u.nombre
-            if datos.ubicacion_id or c.ubicacion_id:
-                uid_ub = datos.ubicacion_id or c.ubicacion_id
+            if u.telefono:
+                resp["telefono"] = u.telefono
+            uid_ub = nueva_ub_id or c.ubicacion_id
+            if uid_ub:
+                resp["ubicacion_id"] = str(uid_ub)
                 ub_row = cx.execute(
                     select(ubicaciones.c.zona_publica).where(ubicaciones.c.id == uid_ub)
                 ).first()
@@ -453,10 +491,11 @@ def crear_router_perfiles(
                 raise e.ErrorAplicacion(
                     e.VERSION_CONFLICT, "El perfil cambió. Actualizá e intentá de nuevo."
                 )
-            if datos.ubicacion_id is not None:
+            nueva_ub_id = datos.ubicacion_id
+            if nueva_ub_id is not None:
                 ub = cx.execute(
                     select(ubicaciones).where(
-                        ubicaciones.c.id == datos.ubicacion_id,
+                        ubicaciones.c.id == nueva_ub_id,
                         ubicaciones.c.propietario_id == actor.cuenta.usuario_id,
                     )
                 ).first()
@@ -464,13 +503,22 @@ def crear_router_perfiles(
                     raise e.ErrorAplicacion(
                         e.RESOURCE_UNAVAILABLE, "La ubicación no está disponible."
                     )
+            elif datos.ubicacion is not None:
+                nueva_ub_id = crear_ubicacion_caba(
+                    cx,
+                    propietario_id=actor.cuenta.usuario_id,
+                    zona_publica=datos.ubicacion.zona_publica,
+                    latitud=datos.ubicacion.latitud,
+                    longitud=datos.ubicacion.longitud,
+                    reloj=reloj,
+                )
             cambios: dict[str, Any] = {"version": fila.version + 1}
             if datos.nombre_publico is not None:
                 cambios["nombre_publico"] = datos.nombre_publico
             if datos.descripcion is not None:
                 cambios["descripcion"] = datos.descripcion
-            if datos.ubicacion_id is not None:
-                cambios["ubicacion_id"] = datos.ubicacion_id
+            if nueva_ub_id is not None:
+                cambios["ubicacion_id"] = nueva_ub_id
             if datos.disponible is not None:
                 cambios["disponible"] = datos.disponible
             cx.execute(update(makers).where(makers.c.id == fila.id).values(**cambios))

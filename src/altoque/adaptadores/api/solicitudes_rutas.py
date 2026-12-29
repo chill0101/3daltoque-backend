@@ -13,11 +13,16 @@ from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.api.membresias_rutas import tiene_acceso_comercial
 from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import (
+    UbicacionInlineInput,
     _buscar_idempotente,
     _guardar_idempotente,
 )
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
-from altoque.adaptadores.persistencia.geografia import distancia_postgis_metros, esta_en_caba
+from altoque.adaptadores.persistencia.geografia import (
+    crear_ubicacion_caba,
+    distancia_postgis_metros,
+    esta_en_caba,
+)
 from altoque.adaptadores.persistencia.idempotencia import (
     huella_contenido,
     validar_clave_idempotencia,
@@ -26,6 +31,7 @@ from altoque.adaptadores.persistencia.tablas import (
     analisis_archivos,
     archivos,
     capacidades_impresora,
+    clientes,
     condiciones_pedido,
     conversaciones,
     estimaciones,
@@ -70,7 +76,8 @@ class SolicitudInput(BaseModel):
     cantidad: int = Field(ge=1)
     urgencia: str | None = Field(default=None, min_length=1)
     descripcion: str = Field(min_length=1)
-    ubicacion_id: uuid.UUID
+    ubicacion_id: uuid.UUID | None = None
+    ubicacion: UbicacionInlineInput | None = None
 
 
 class PatchSolicitudInput(BaseModel):
@@ -342,18 +349,42 @@ def crear_router_solicitudes(
                     "El archivo STL no está habilitado.",
                     (e.ErrorDeCampo("archivo_id", "Archivo inválido o pendiente."),),
                 )
-            ub = cx.execute(
-                select(ubicaciones).where(
-                    ubicaciones.c.id == datos.ubicacion_id,
-                    ubicaciones.c.propietario_id == actor.cuenta.usuario_id,
+            if datos.ubicacion_id is not None:
+                ub_id: uuid.UUID = datos.ubicacion_id
+                ub = cx.execute(
+                    select(ubicaciones).where(
+                        ubicaciones.c.id == ub_id,
+                        ubicaciones.c.propietario_id == actor.cuenta.usuario_id,
+                    )
+                ).first()
+                if ub is None:
+                    raise e.ErrorAplicacion(
+                        e.VALIDATION_FAILED,
+                        "La ubicación no está disponible.",
+                        (e.ErrorDeCampo("ubicacion_id", "Ubicación inválida."),),
+                    )
+            elif datos.ubicacion is not None:
+                ub_id = crear_ubicacion_caba(
+                    cx,
+                    propietario_id=actor.cuenta.usuario_id,
+                    zona_publica=datos.ubicacion.zona_publica,
+                    latitud=datos.ubicacion.latitud,
+                    longitud=datos.ubicacion.longitud,
+                    reloj=reloj,
                 )
-            ).first()
-            if ub is None:
-                raise e.ErrorAplicacion(
-                    e.VALIDATION_FAILED,
-                    "La ubicación no está disponible.",
-                    (e.ErrorDeCampo("ubicacion_id", "Ubicación inválida."),),
-                )
+            else:
+                cli_ub = cx.execute(
+                    select(clientes.c.ubicacion_id).where(
+                        clientes.c.usuario_id == actor.cuenta.usuario_id
+                    )
+                ).scalar_one_or_none()
+                if cli_ub is None:
+                    raise e.ErrorAplicacion(
+                        e.VALIDATION_FAILED,
+                        "Elegí un barrio dentro de CABA.",
+                        (e.ErrorDeCampo("ubicacion", "Ubicación requerida en CABA."),),
+                    )
+                ub_id = uuid.UUID(str(cli_ub))
             ahora = reloj.ahora()
             sol_id = uuid.uuid4()
             cx.execute(
@@ -373,7 +404,7 @@ def crear_router_solicitudes(
                     numero=1,
                     archivo_stl_id=datos.archivo_id,
                     material_id=datos.material_id,
-                    ubicacion_id=datos.ubicacion_id,
+                    ubicacion_id=ub_id,
                     titulo=datos.descripcion[:80],
                     descripcion=datos.descripcion,
                     color=datos.color,
@@ -835,16 +866,41 @@ def crear_router_solicitudes(
             if estado:
                 q = q.where(invitaciones_maker.c.estado == estado)
             filas = cx.execute(q.order_by(invitaciones_maker.c.creado_en.desc())).all()
-            items = [
-                {
+            items: list[dict[str, Any]] = []
+            for f in filas:
+                sol_row = cx.execute(
+                    select(solicitudes.c.version_actual).where(solicitudes.c.id == f.solicitud_id)
+                ).first()
+                sv_num = int(sol_row.version_actual) if sol_row else 1
+                sv_row = cx.execute(
+                    select(solicitud_versiones).where(
+                        solicitud_versiones.c.solicitud_id == f.solicitud_id,
+                        solicitud_versiones.c.numero == sv_num,
+                    )
+                ).first()
+                mat_nombre: str | None = None
+                if sv_row is not None and sv_row.material_id is not None:
+                    mat_nombre = cx.execute(
+                        select(materiales.c.codigo).where(materiales.c.id == sv_row.material_id)
+                    ).scalar_one_or_none()
+                item_inv: dict[str, Any] = {
                     "id": str(f.id),
                     "solicitud_id": str(f.solicitud_id),
                     "ronda_id": str(f.ronda_id),
                     "estado": f.estado,
                     "distancia_metros": float(f.distancia_metros or 0),
+                    "solicitud_version": sv_num,
                 }
-                for f in filas
-            ]
+                if sv_row is not None:
+                    if sv_row.descripcion:
+                        item_inv["solicitud_descripcion"] = sv_row.descripcion
+                    if sv_row.cantidad is not None:
+                        item_inv["cantidad"] = int(sv_row.cantidad)
+                    if sv_row.color:
+                        item_inv["color"] = sv_row.color
+                if mat_nombre:
+                    item_inv["material"] = str(mat_nombre)
+                items.append(item_inv)
             ambito = f"inv:{actor.cuenta.usuario_id}:{estado or '*'}"
             return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 

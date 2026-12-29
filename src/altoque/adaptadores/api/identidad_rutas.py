@@ -5,10 +5,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import Engine, select
 
 from altoque.adaptadores.api.identidad import DependenciasIdentidad
 from altoque.adaptadores.persistencia.cuentas import RepositorioCuentasSql
 from altoque.adaptadores.persistencia.idempotencia import validar_clave_idempotencia
+from altoque.adaptadores.persistencia.tablas import makers
 from altoque.aplicacion.identidad import (
     Actor,
     SesionExterna,
@@ -35,7 +37,12 @@ def _acciones_perfil(cuenta: CuentaLocal) -> list[str]:
     return sorted(acciones)
 
 
-def _serializar_perfil(cuenta: CuentaLocal, sesion: SesionExterna) -> dict[str, Any]:
+def _serializar_perfil(
+    cuenta: CuentaLocal,
+    sesion: SesionExterna,
+    *,
+    maker_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
     salida: dict[str, Any] = {
         "usuario_id": str(cuenta.usuario_id),
         "roles": sorted(r.value for r in cuenta.roles),
@@ -43,6 +50,8 @@ def _serializar_perfil(cuenta: CuentaLocal, sesion: SesionExterna) -> dict[str, 
         "correo_verificado": sesion.correo_verificado,
         "expires_at": sesion.expira_en.isoformat(),
     }
+    if maker_id is not None:
+        salida["maker_id"] = str(maker_id)
     if Rol.ADMINISTRADOR in cuenta.roles:
         salida["admin_expires_at"] = calcular_admin_expires_at(sesion).isoformat()
     return salida
@@ -53,6 +62,7 @@ def crear_router_identidad(
     deps: DependenciasIdentidad,
     cuentas: RepositorioCuentasSql,
     reloj: Reloj,
+    motor: Engine | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -75,7 +85,15 @@ def crear_router_identidad(
     @router.get("/identidad/perfil")
     def get_perfil(actor: Annotated[Actor, Depends(deps.actor)]) -> dict[str, Any]:
         cuentas.sincronizar_email(actor.sesion, reloj)
-        return _serializar_perfil(actor.cuenta, actor.sesion)
+        maker_id: uuid.UUID | None = None
+        if motor is not None:
+            with motor.connect() as cx:
+                mk_id = cx.execute(
+                    select(makers.c.id).where(makers.c.usuario_id == actor.cuenta.usuario_id)
+                ).scalar_one_or_none()
+                if mk_id is not None:
+                    maker_id = uuid.UUID(str(mk_id))
+        return _serializar_perfil(actor.cuenta, actor.sesion, maker_id=maker_id)
 
     @router.post("/identidad/perfil")
     def post_perfil(

@@ -12886,6 +12886,9 @@
           "ubicacion_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ubicacion": {
+            "$ref": "#/components/schemas/UbicacionInlineInput"
           }
         },
         "required": [
@@ -12893,8 +12896,7 @@
           "unidad",
           "material_id",
           "cantidad",
-          "descripcion",
-          "ubicacion_id"
+          "descripcion"
         ],
         "additionalProperties": false
       },
@@ -13379,11 +13381,13 @@
           "observacion": {
             "type": "string",
             "minLength": 1
+          },
+          "punto_encuentro": {
+            "$ref": "#/components/schemas/PuntoEncuentroInlineInput"
           }
         },
         "required": [
           "version_esperada",
-          "punto_encuentro_id",
           "inicio",
           "zona_horaria"
         ],
@@ -13958,6 +13962,105 @@
               "plazo"
             ],
             "additionalProperties": false
+          },
+          "mi_rol_en_pedido": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "maker"
+            ]
+          },
+          "revision_actual": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pedido_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "estado": {
+                "type": "string"
+              },
+              "archivo_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "acciones_permitidas": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "estado"
+            ],
+            "additionalProperties": false
+          },
+          "entrega_actual": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pedido_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "punto_encuentro_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "punto_encuentro_etiqueta": {
+                "type": "string"
+              },
+              "inicio": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "estado": {
+                "type": "string"
+              },
+              "reprogramaciones": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "acciones_permitidas": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "estado"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -14071,6 +14174,9 @@
           "ubicacion_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ubicacion": {
+            "$ref": "#/components/schemas/UbicacionInlineInput"
           }
         },
         "required": [
@@ -14100,6 +14206,9 @@
           "nombre_publico": {
             "type": "string",
             "minLength": 1
+          },
+          "ubicacion": {
+            "$ref": "#/components/schemas/UbicacionInlineInput"
           }
         },
         "required": [
@@ -14325,6 +14434,13 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "telefono": {
+            "type": "string"
+          },
+          "ubicacion_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -14407,6 +14523,16 @@
               "lado_metros"
             ],
             "additionalProperties": false
+          },
+          "ubicacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "impresoras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Impresora"
+            }
           }
         },
         "required": [
@@ -14494,6 +14620,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -14731,6 +14861,30 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "ronda_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "distancia_metros": {
+            "type": "number"
+          },
+          "solicitud_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "solicitud_descripcion": {
+            "type": "string"
+          },
+          "cantidad": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "material": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
           }
         },
         "required": [
@@ -16105,6 +16259,10 @@
           "admin_expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "maker_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -16187,6 +16345,68 @@
         },
         "required": [
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "UbicacionInlineInput": {
+        "type": "object",
+        "properties": {
+          "zona_publica": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "latitud": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "zona_publica",
+          "latitud",
+          "longitud"
+        ],
+        "additionalProperties": false
+      },
+      "PuntoEncuentroInlineInput": {
+        "type": "object",
+        "properties": {
+          "etiqueta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 140
+          },
+          "indicaciones": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "zona_publica": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "latitud": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "etiqueta",
+          "zona_publica",
+          "latitud",
+          "longitud"
         ],
         "additionalProperties": false
       }

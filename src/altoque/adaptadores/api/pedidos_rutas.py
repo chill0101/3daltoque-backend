@@ -14,7 +14,7 @@ from altoque.adaptadores.api.paginacion_http import paginar_lista
 from altoque.adaptadores.api.perfiles_rutas import _buscar_idempotente, _guardar_idempotente
 from altoque.adaptadores.persistencia.auditoria import registrar_auditoria
 from altoque.adaptadores.persistencia.cola import Evento, registrar_evento
-from altoque.adaptadores.persistencia.geografia import esta_en_caba
+from altoque.adaptadores.persistencia.geografia import crear_ubicacion_caba, esta_en_caba
 from altoque.adaptadores.persistencia.idempotencia import (
     huella_contenido,
     validar_clave_idempotencia,
@@ -107,11 +107,22 @@ class RevisionDecisionInput(BaseModel):
     motivo: str | None = Field(default=None, min_length=1)
 
 
+class PuntoEncuentroInlineInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    etiqueta: str = Field(min_length=1, max_length=140)
+    indicaciones: str | None = Field(default=None, max_length=400)
+    zona_publica: str = Field(min_length=1, max_length=120)
+    latitud: float = Field(ge=-90, le=90)
+    longitud: float = Field(ge=-180, le=180)
+
+
 class EntregaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version_esperada: int = Field(ge=1)
-    punto_encuentro_id: uuid.UUID
+    punto_encuentro_id: uuid.UUID | None = None
+    punto_encuentro: PuntoEncuentroInlineInput | None = None
     inicio: datetime
     fin: datetime | None = None
     zona_horaria: str = Field(min_length=1)
@@ -165,7 +176,13 @@ def _serializar_caso_resumen(c: Any) -> dict[str, Any]:
     }
 
 
-def _serializar_pedido(cx: Connection, p: Any, *, incluir_detalle: bool = False) -> dict[str, Any]:
+def _serializar_pedido(
+    cx: Connection,
+    p: Any,
+    *,
+    incluir_detalle: bool = False,
+    actor_usuario_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
     cond = cx.execute(
         select(condiciones_pedido).where(condiciones_pedido.c.pedido_id == p.id)
     ).first()
@@ -201,6 +218,30 @@ def _serializar_pedido(cx: Connection, p: Any, *, incluir_detalle: bool = False)
         res["revision_actual_id"] = str(p.revision_actual_id) if p.revision_actual_id else None
         res["confirmado_en"] = p.confirmado_en.isoformat()
         res["cerrado_en"] = p.cerrado_en.isoformat() if p.cerrado_en else None
+        if actor_usuario_id is not None:
+            res["mi_rol_en_pedido"] = "cliente" if p.cliente_id == actor_usuario_id else "maker"
+        if p.revision_actual_id is not None:
+            rev_row = cx.execute(
+                select(revisiones_resultado).where(
+                    revisiones_resultado.c.id == p.revision_actual_id
+                )
+            ).first()
+            if rev_row is not None:
+                res["revision_actual"] = _serializar_revision(cx, rev_row)
+        ent_row = cx.execute(select(entregas).where(entregas.c.pedido_id == p.id)).first()
+        if ent_row is not None:
+            pe_etiqueta: str | None = None
+            if ent_row.punto_encuentro_id is not None:
+                pe_etiqueta = cx.execute(
+                    select(puntos_encuentro.c.etiqueta).where(
+                        puntos_encuentro.c.id == ent_row.punto_encuentro_id
+                    )
+                ).scalar_one_or_none()
+            ent_dict = _serializar_entrega(ent_row)
+            ent_dict["reprogramaciones"] = _contar_reprogramaciones(cx, ent_row.id)
+            if pe_etiqueta:
+                ent_dict["punto_encuentro_etiqueta"] = str(pe_etiqueta)
+            res["entrega_actual"] = ent_dict
     return res
 
 
@@ -417,7 +458,9 @@ def crear_router_pedidos(
             if p is None:
                 raise e.ErrorAplicacion(e.RESOURCE_UNAVAILABLE, "El pedido no existe.")
             _exigir_participante_pedido(cx, p, actor.cuenta.usuario_id)
-            return _serializar_pedido(cx, p, incluir_detalle=True)
+            return _serializar_pedido(
+                cx, p, incluir_detalle=True, actor_usuario_id=actor.cuenta.usuario_id
+            )
 
     @router.post("/pedidos/{id}/transiciones")
     def transicionar_pedido(
@@ -1084,20 +1127,51 @@ def crear_router_pedidos(
                 )
             if p.version != datos.version_esperada:
                 raise e.ErrorAplicacion(e.VERSION_CONFLICT, "El pedido cambió de versión.")
-            pe = cx.execute(
-                select(puntos_encuentro).where(puntos_encuentro.c.id == datos.punto_encuentro_id)
-            ).first()
-            if pe is None:
-                raise e.ErrorAplicacion(e.VALIDATION_FAILED, "Punto de encuentro inexistente.")
-            ub = cx.execute(select(ubicaciones).where(ubicaciones.c.id == pe.ubicacion_id)).first()
-            if (
-                ub is None
-                or ub.latitud is None
-                or ub.longitud is None
-                or not esta_en_caba(cx, float(ub.latitud), float(ub.longitud))
-            ):
+            if datos.punto_encuentro_id is not None:
+                pe_id = datos.punto_encuentro_id
+                pe = cx.execute(
+                    select(puntos_encuentro).where(puntos_encuentro.c.id == pe_id)
+                ).first()
+                if pe is None:
+                    raise e.ErrorAplicacion(e.VALIDATION_FAILED, "Punto de encuentro inexistente.")
+                ub = cx.execute(
+                    select(ubicaciones).where(ubicaciones.c.id == pe.ubicacion_id)
+                ).first()
+                if (
+                    ub is None
+                    or ub.latitud is None
+                    or ub.longitud is None
+                    or not esta_en_caba(cx, float(ub.latitud), float(ub.longitud))
+                ):
+                    raise e.ErrorAplicacion(
+                        e.VALIDATION_FAILED, "El punto de encuentro debe estar en CABA."
+                    )
+            elif datos.punto_encuentro is not None:
+                ub_id = crear_ubicacion_caba(
+                    cx,
+                    propietario_id=actor.cuenta.usuario_id,
+                    zona_publica=datos.punto_encuentro.zona_publica,
+                    latitud=datos.punto_encuentro.latitud,
+                    longitud=datos.punto_encuentro.longitud,
+                    reloj=reloj,
+                )
+                pe_id = uuid.uuid4()
+                cx.execute(
+                    insert(puntos_encuentro).values(
+                        id=pe_id,
+                        ubicacion_id=ub_id,
+                        creado_por=actor.cuenta.usuario_id,
+                        etiqueta=datos.punto_encuentro.etiqueta.strip(),
+                        indicaciones=datos.punto_encuentro.indicaciones,
+                        activo=True,
+                        creado_en=reloj.ahora(),
+                    )
+                )
+            else:
                 raise e.ErrorAplicacion(
-                    e.VALIDATION_FAILED, "El punto de encuentro debe estar en CABA."
+                    e.VALIDATION_FAILED,
+                    "Indicá el lugar de encuentro dentro de CABA.",
+                    (e.ErrorDeCampo("punto_encuentro", "Punto de encuentro requerido."),),
                 )
             rev_ok = cx.execute(
                 select(revisiones_resultado)
@@ -1120,7 +1194,7 @@ def crear_router_pedidos(
                         id=ent_id,
                         pedido_id=id,
                         revision_aprobada_id=rev_ok.id,
-                        punto_encuentro_id=datos.punto_encuentro_id,
+                        punto_encuentro_id=pe_id,
                         estado="propuesta",
                         fecha_hora_acordada=datos.inicio,
                         version=1,
@@ -1162,7 +1236,7 @@ def crear_router_pedidos(
                     update(entregas)
                     .where(entregas.c.id == ent_id)
                     .values(
-                        punto_encuentro_id=datos.punto_encuentro_id,
+                        punto_encuentro_id=pe_id,
                         fecha_hora_acordada=datos.inicio,
                         estado="propuesta",
                         version=int(ent.version) + 1,

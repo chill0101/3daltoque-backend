@@ -161,7 +161,7 @@ def crear_app(
         return True
 
     app.include_router(crear_router_salud(comprobar_ready))
-    app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj))
+    app.include_router(crear_router_identidad(deps=deps, cuentas=cuentas, reloj=reloj, motor=motor))
     app.include_router(crear_router_perfiles(motor=motor, deps=deps, reloj=reloj))
     app.include_router(
         crear_router_membresias(

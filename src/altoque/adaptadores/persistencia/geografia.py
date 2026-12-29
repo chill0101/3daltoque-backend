@@ -4,7 +4,13 @@ El polígono base aproxima el perímetro oficial de la Ciudad Autónoma de Bueno
 (Buenos Aires Data) y está identificado como configuración reemplazable (C-14).
 """
 
-from sqlalchemy import Connection, text
+import uuid
+
+from sqlalchemy import Connection, insert, text
+
+from altoque.adaptadores.persistencia.tablas import ubicaciones
+from altoque.aplicacion.puertos import Reloj
+from altoque.dominio import errores as e
 
 # Polígono simplificado de CABA (WGS84 lon lat, cerrado).
 POLIGONO_CABA_WKT = (
@@ -47,3 +53,37 @@ def distancia_postgis_metros(
         {"lat_a": lat_a, "lon_a": lon_a, "lat_b": lat_b, "lon_b": lon_b},
     ).scalar_one()
     return float(valor)
+
+
+def crear_ubicacion_caba(
+    conexion: Connection,
+    *,
+    propietario_id: uuid.UUID,
+    zona_publica: str,
+    latitud: float,
+    longitud: float,
+    reloj: Reloj,
+) -> uuid.UUID:
+    """Valida pertenencia a CABA con PostGIS y crea una ubicación confirmada."""
+    if not esta_en_caba(conexion, latitud, longitud):
+        raise e.ErrorAplicacion(
+            e.VALIDATION_FAILED,
+            "La ubicación debe estar dentro de CABA.",
+            (e.ErrorDeCampo("ubicacion", "Elegí un barrio o punto dentro de CABA."),),
+        )
+    ub_id = uuid.uuid4()
+    ahora = reloj.ahora()
+    conexion.execute(
+        insert(ubicaciones).values(
+            id=ub_id,
+            propietario_id=propietario_id,
+            latitud=latitud,
+            longitud=longitud,
+            zona_publica=zona_publica.strip(),
+            precision_publica="celda_1km",
+            origen="manual",
+            confirmada_en=ahora,
+            creado_en=ahora,
+        )
+    )
+    return ub_id

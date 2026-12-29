@@ -16,7 +16,17 @@ from altoque.adaptadores.persistencia.idempotencia import (
     huella_contenido,
     validar_clave_idempotencia,
 )
-from altoque.adaptadores.persistencia.tablas import analisis_archivos, archivos
+from altoque.adaptadores.persistencia.tablas import (
+    analisis_archivos,
+    archivos,
+    conversaciones,
+    evidencias,
+    makers,
+    mensaje_archivos,
+    mensajes,
+    pedidos,
+    revisiones_resultado,
+)
 from altoque.aplicacion.identidad import Actor
 from altoque.aplicacion.puertos import PuertoAlmacenamiento, Reloj
 from altoque.dominio import errores as e
@@ -257,9 +267,51 @@ def crear_router_archivos(
             fila = cx.execute(select(archivos).where(archivos.c.id == archivo_id)).first()
             if fila is None or fila.estado != "habilitado" or fila.retirado_en is not None:
                 raise e.ErrorAplicacion(e.RESOURCE_UNAVAILABLE, "El archivo no está disponible.")
-            # Control base por propietario (en pedidos/chat se amplía a participantes).
-            if fila.propietario_id != actor.cuenta.usuario_id:
-                raise e.ErrorAplicacion(e.RESOURCE_UNAVAILABLE, "El archivo no está disponible.")
+            if fila.finalidad in {"portfolio", "producto_presentacion"}:
+                pass
+            elif fila.propietario_id != actor.cuenta.usuario_id:
+                permitido = False
+                mk_id = cx.execute(
+                    select(makers.c.id).where(makers.c.usuario_id == actor.cuenta.usuario_id)
+                ).scalar_one_or_none()
+                ev_ped = cx.execute(
+                    select(pedidos.c.cliente_id, pedidos.c.maker_id)
+                    .select_from(
+                        evidencias.join(
+                            revisiones_resultado,
+                            evidencias.c.revision_id == revisiones_resultado.c.id,
+                        ).join(pedidos, revisiones_resultado.c.pedido_id == pedidos.c.id)
+                    )
+                    .where(evidencias.c.archivo_id == archivo_id)
+                ).all()
+                for ped in ev_ped:
+                    if ped.cliente_id == actor.cuenta.usuario_id or (
+                        mk_id is not None and ped.maker_id == mk_id
+                    ):
+                        permitido = True
+                        break
+                if not permitido:
+                    chat_ped = cx.execute(
+                        select(pedidos.c.cliente_id, pedidos.c.maker_id)
+                        .select_from(
+                            mensaje_archivos.join(
+                                mensajes, mensaje_archivos.c.mensaje_id == mensajes.c.id
+                            )
+                            .join(conversaciones, mensajes.c.conversacion_id == conversaciones.c.id)
+                            .join(pedidos, conversaciones.c.pedido_id == pedidos.c.id)
+                        )
+                        .where(mensaje_archivos.c.archivo_id == archivo_id)
+                    ).all()
+                    for ped in chat_ped:
+                        if ped.cliente_id == actor.cuenta.usuario_id or (
+                            mk_id is not None and ped.maker_id == mk_id
+                        ):
+                            permitido = True
+                            break
+                if not permitido:
+                    raise e.ErrorAplicacion(
+                        e.RESOURCE_UNAVAILABLE, "El archivo no está disponible."
+                    )
             url, expira = almacenamiento.autorizar_url(
                 "GET", fila.storage_key, reloj.ahora(), VIGENCIA_URL_SEGUNDOS
             )

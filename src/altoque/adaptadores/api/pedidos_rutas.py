@@ -583,6 +583,14 @@ def crear_router_pedidos(
             ).all()
             items: list[dict[str, Any]] = []
             for conv in filas:
+                ped_estado = cx.execute(
+                    select(pedidos.c.estado).where(pedidos.c.id == conv.pedido_id)
+                ).scalar_one_or_none()
+                estado_conv = (
+                    "solo_lectura"
+                    if ped_estado in {"completado", "cancelado"}
+                    else str(conv.estado)
+                )
                 parts = (
                     cx.execute(
                         select(participantes_conversacion.c.usuario_id).where(
@@ -597,15 +605,21 @@ def crear_router_pedidos(
                         mensajes.c.conversacion_id == conv.id
                     )
                 ).scalar_one_or_none()
+                orden_dt = ult or conv.creado_en
                 items.append(
                     {
                         "id": str(conv.id),
                         "pedido_id": str(conv.pedido_id),
+                        "estado": estado_conv,
                         "participantes": [str(u) for u in parts],
                         "ultimo_mensaje_en": ult.isoformat() if ult else None,
                         "acciones_permitidas": [],
+                        "_orden": orden_dt,
                     }
                 )
+            items.sort(key=lambda x: x["_orden"], reverse=True)
+            for item in items:
+                item.pop("_orden", None)
             ambito = f"conversaciones:{actor.cuenta.usuario_id}:{rol}"
             return paginar_lista(codificador, items, limit=limit, cursor=cursor, ambito=ambito)
 
@@ -636,9 +650,13 @@ def crear_router_pedidos(
             ult = cx.execute(
                 select(func.max(mensajes.c.enviado_en)).where(mensajes.c.conversacion_id == conv.id)
             ).scalar_one_or_none()
+            estado_conv = (
+                "solo_lectura" if p.estado in {"completado", "cancelado"} else str(conv.estado)
+            )
             return {
                 "id": str(conv.id),
                 "pedido_id": str(conv.pedido_id),
+                "estado": estado_conv,
                 "participantes": [str(u) for u in parts],
                 "ultimo_mensaje_en": ult.isoformat() if ult else None,
                 "acciones_permitidas": [],

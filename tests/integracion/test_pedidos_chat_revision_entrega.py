@@ -291,6 +291,12 @@ def test_ciclo_completo_chat_revision_entrega_y_membresia_vencida(motor, url_pru
     assert r_msg_dup.status_code == 201
     assert r_msg_dup.json()["id"] == r_msg.json()["id"]
 
+    convs_activas = c.get(
+        "/api/v1/conversaciones?rol=cliente", headers={"Authorization": "Bearer t-cli"}
+    )
+    assert convs_activas.status_code == 200
+    assert convs_activas.json()["items"][0]["estado"] == "abierta"
+
     # Subir evidencias y presentar revisión -> programa recordatorios 24h y 48h
     r_ev = c.post(
         f"/api/v1/pedidos/{ped_id}/evidencias",
@@ -432,3 +438,9 @@ def test_ciclo_completo_chat_revision_entrega_y_membresia_vencida(motor, url_pru
     )
     assert r_chat_cerrado.status_code == 409
     assert r_chat_cerrado.json()["code"] == "chat_read_only"
+
+    convs_cerradas = c.get(
+        "/api/v1/conversaciones?rol=cliente", headers={"Authorization": "Bearer t-cli"}
+    )
+    assert convs_cerradas.status_code == 200
+    assert convs_cerradas.json()["items"][0]["estado"] == "solo_lectura"

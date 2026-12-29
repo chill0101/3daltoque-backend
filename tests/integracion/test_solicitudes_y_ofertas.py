@@ -252,6 +252,10 @@ def test_flujo_solicitud_matching_ofertas_contraoferta_y_aceptacion_atomica(
     assert env.status_code == 200
     assert env.json()["invitados_count"] == 2
 
+    invs_m1 = c.get("/api/v1/makers/me/invitaciones", headers={"Authorization": "Bearer t-m1"})
+    assert invs_m1.status_code == 200
+    assert invs_m1.json()["items"][0]["archivo_id"] == sol_det.json()["archivo_id"]
+
     # F07: Búsqueda pública devuelve 2 makers dentro de CABA y rechaza fuera de CABA
     busq_ok = c.get("/api/v1/makers", params={"lat": -34.6037, "lon": -58.3816})
     assert busq_ok.status_code == 200

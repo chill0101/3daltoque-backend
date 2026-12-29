@@ -892,6 +892,8 @@ def crear_router_solicitudes(
                     "solicitud_version": sv_num,
                 }
                 if sv_row is not None:
+                    if sv_row.archivo_stl_id is not None:
+                        item_inv["archivo_id"] = str(sv_row.archivo_stl_id)
                     if sv_row.descripcion:
                         item_inv["solicitud_descripcion"] = sv_row.descripcion
                     if sv_row.cantidad is not None:

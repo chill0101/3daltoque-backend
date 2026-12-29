@@ -32,6 +32,9 @@ def registrar_correlacion(app: FastAPI) -> None:
         # Por ejemplo, la renovación de sesión, también en respuestas de error.
         for nombre, valor in getattr(request.state, "cabeceras_respuesta", ()):
             respuesta.headers.append(nombre, valor)
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        respuesta.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        respuesta.headers.setdefault("Cache-Control", "no-store")
         # Se registra la plantilla de la ruta: la URL real puede traer datos privados.
         ruta = getattr(request.scope.get("route"), "path", "sin_ruta")
         logger.info(

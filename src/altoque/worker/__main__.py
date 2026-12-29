@@ -63,7 +63,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _solicitar_cierre)
     signal.signal(signal.SIGINT, _solicitar_cierre)
 
-    motor = crear_motor(config.database_url.get_secret_value())
+    motor = crear_motor(
+        config.database_url.get_secret_value(),
+        pool_size=max(2, config.db_pool_size // 2),
+        max_overflow=max(2, config.db_max_overflow // 2),
+    )
     reloj = RelojSistema()
     almacenamiento = _construir_almacenamiento(config)
     if isinstance(almacenamiento, AlmacenamientoS3):

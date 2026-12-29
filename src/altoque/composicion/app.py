@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from altoque.adaptadores.api.archivos_rutas import (
     crear_router_archivos,
@@ -93,7 +94,11 @@ def crear_app(
 ) -> FastAPI:
     config = configuracion or cargar_configuracion()
     configurar_registro("api")
-    motor = crear_motor(config.database_url.get_secret_value())
+    motor = crear_motor(
+        config.database_url.get_secret_value(),
+        pool_size=config.db_pool_size,
+        max_overflow=config.db_max_overflow,
+    )
     reloj: RelojSistema | RelojAjustable = (
         RelojAjustable() if config.entorno is Entorno.PRUEBA else RelojSistema()
     )
@@ -152,6 +157,15 @@ def crear_app(
     app.state.pagos = pagos
     registrar_manejadores(app)
     registrar_correlacion(app)
+    if config.origenes:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=sorted(config.origenes),
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id"],
+            expose_headers=["X-Request-Id", "Retry-After"],
+        )
 
     def comprobar_ready() -> bool:
         if not base_disponible(motor):

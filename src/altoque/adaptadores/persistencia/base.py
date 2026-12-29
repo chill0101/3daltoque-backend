@@ -6,10 +6,16 @@ from sqlalchemy.exc import SQLAlchemyError
 logger = logging.getLogger("altoque.persistencia")
 
 
-def crear_motor(url: str) -> Engine:
+def crear_motor(url: str, *, pool_size: int = 10, max_overflow: int = 20) -> Engine:
     # hide_parameters evita que los valores de las consultas lleguen a excepciones.
     return create_engine(
-        url, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": 3}
+        url,
+        pool_pre_ping=True,
+        pool_recycle=1800,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        hide_parameters=True,
+        connect_args={"connect_timeout": 3},
     )
 
 

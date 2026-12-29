@@ -323,7 +323,15 @@ def test_configuracion_de_identidad_insegura_se_rechaza(cambios) -> None:
 def test_configuracion_de_identidad_valida() -> None:
     otro = "https://app.prueba.test:8443"
     config = Configuracion(
-        **base(auth_url="https://auth.ejemplo.test", origenes_permitidos=f"{ORIGEN}, {otro}")
+        **base(
+            auth_url="https://auth.ejemplo.test",
+            origenes_permitidos=f"{ORIGEN}, {otro}",
+            public_api_url="https://api.ejemplo.test",
+            storage_backend="s3",
+            s3_endpoint="https://s3.ejemplo.test",
+            s3_access_key="ak-test",
+            s3_secret_key="sk-test",
+        )
     )
     assert config.origenes == frozenset({ORIGEN, otro})
     Configuracion(

@@ -59,6 +59,13 @@ def test_router_pruebas_solo_en_prueba() -> None:
         entorno="produccion",
         database_url="postgresql+psycopg://u:p@127.0.0.1:1/nada",
         cursor_secret="x" * 32,
+        auth_url="https://auth.ejemplo.test",
+        origenes_permitidos="https://app.ejemplo.test",
+        public_api_url="https://api.ejemplo.test",
+        storage_backend="s3",
+        s3_endpoint="https://s3.ejemplo.test",
+        s3_access_key="ak-test",
+        s3_secret_key="sk-test",
     )
     assert TestClient(crear_app(cfg_prod)).get("/__test/clock").status_code == 404
 

@@ -49,6 +49,8 @@ class Configuracion(BaseSettings):
 
     entorno: Entorno
     database_url: SecretStr
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=20, ge=0, le=100)
     cursor_secret: SecretStr = Field(min_length=32)
     cobros: Cobros = Cobros.DESHABILITADOS
     # Identidad. Son opcionales hasta que existan rutas que las usen.
@@ -120,6 +122,26 @@ class Configuracion(BaseSettings):
                 faltantes.append("ALTOQUE_S3_SECRET_KEY")
             if faltantes:
                 raise ValueError("storage_backend=s3 requiere " + ", ".join(faltantes))
+        return self
+
+    @model_validator(mode="after")
+    def _produccion_completa(self) -> "Configuracion":
+        if self.cobros is Cobros.REALES:
+            faltan_mp = []
+            if self.mp_access_token is None or not self.mp_access_token.get_secret_value():
+                faltan_mp.append("ALTOQUE_MP_ACCESS_TOKEN")
+            if self.mp_webhook_secret is None or not self.mp_webhook_secret.get_secret_value():
+                faltan_mp.append("ALTOQUE_MP_WEBHOOK_SECRET")
+            if faltan_mp:
+                raise ValueError("ALTOQUE_COBROS=reales requiere " + ", ".join(faltan_mp))
+        if self.entorno is Entorno.PRODUCCION:
+            if not self.auth_url:
+                raise ValueError("ALTOQUE_AUTH_URL es obligatorio en producción")
+            if not self.origenes:
+                raise ValueError("ALTOQUE_ORIGENES_PERMITIDOS es obligatorio en producción")
+            if self.storage_backend != "s3":
+                raise ValueError("ALTOQUE_STORAGE_BACKEND=s3 es obligatorio en producción")
+            _validar_origen("ALTOQUE_PUBLIC_API_URL", self.public_api_url, self.entorno)
         return self
 
 
